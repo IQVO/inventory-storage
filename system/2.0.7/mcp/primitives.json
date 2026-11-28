@@ -1,0 +1,571 @@
+{
+  "apiVersion": "warehouse/mcp-primitives/v1",
+  "server": "com.warehouse.wms/inventory-storage",
+  "tools": [
+    {
+      "annotations": {
+        "idempotentHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Return the usable quantity for a SKU: on-hand across all its bins minus active reservations and held/unlocated stock. Usable, not total, is what constrains a release.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "sku": {
+            "type": "string",
+            "description": "the stock-keeping unit to check usable availability for"
+          }
+        },
+        "required": [
+          "sku"
+        ],
+        "additionalProperties": false
+      },
+      "name": "check_availability",
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "sku": {
+            "type": "string"
+          },
+          "usable": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sku",
+          "usable"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "annotations": {
+        "idempotentHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Return what a single bin holds: its total on-hand, reserved, and usable quantities, plus a per-StockUnit breakdown (SKU, quantities, state).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "binId": {
+            "type": "string",
+            "description": "the coded bin/location slot to inspect"
+          }
+        },
+        "required": [
+          "binId"
+        ],
+        "additionalProperties": false
+      },
+      "name": "get_bin_occupancy",
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "binId": {
+            "type": "string"
+          },
+          "unitCount": {
+            "type": "integer"
+          },
+          "onHand": {
+            "type": "integer"
+          },
+          "reserved": {
+            "type": "integer"
+          },
+          "usable": {
+            "type": "integer"
+          },
+          "lines": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "object",
+              "properties": {
+                "stockUnitId": {
+                  "type": "string"
+                },
+                "sku": {
+                  "type": "string"
+                },
+                "onHand": {
+                  "type": "integer"
+                },
+                "reserved": {
+                  "type": "integer"
+                },
+                "usable": {
+                  "type": "integer"
+                },
+                "state": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "stockUnitId",
+                "sku",
+                "onHand",
+                "reserved",
+                "usable",
+                "state"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "binId",
+          "unitCount",
+          "onHand",
+          "reserved",
+          "usable",
+          "lines"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "annotations": {
+        "idempotentHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Return one sealed-case container by its LPN: SKU, case GTIN, units per pack, quantity in eaches, owner, site, bin, state (SEALED, OPEN or EMPTY), lot, expiry and the receipt line it came from. Read-only.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "lpn": {
+            "type": "string",
+            "description": "the license plate of a sealed case: its SSCC, or an internal LPN-<site>-<id> for an unlabelled carton"
+          }
+        },
+        "required": [
+          "lpn"
+        ],
+        "additionalProperties": false
+      },
+      "name": "get_container",
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "lpn": {
+            "type": "string"
+          },
+          "sku": {
+            "type": "string"
+          },
+          "gtin": {
+            "type": "string"
+          },
+          "unitsPerPack": {
+            "type": "integer"
+          },
+          "qtyEaches": {
+            "type": "integer"
+          },
+          "ownerRef": {
+            "type": "string"
+          },
+          "siteId": {
+            "type": "string"
+          },
+          "binId": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "lot": {
+            "type": "string"
+          },
+          "expiry": {
+            "type": "string"
+          },
+          "stockUnitId": {
+            "type": "string"
+          },
+          "receiptId": {
+            "type": "string"
+          },
+          "lineNo": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "lpn",
+          "sku",
+          "gtin",
+          "unitsPerPack",
+          "qtyEaches",
+          "state",
+          "receiptId",
+          "lineNo"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "annotations": {
+        "idempotentHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Return the Inventory Flow & Accuracy report (received/stowed/picked quantities, reservations created/expired/revoked, cycle-count completions, discrepancies, and unlocated items) for a time window, optionally filtered by SKU or bin. Reads via the inventory-reports REST service.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "description": "start of the window, inclusive, RFC3339 (required)"
+          },
+          "to": {
+            "type": "string",
+            "description": "end of the window, exclusive, RFC3339 (required)"
+          },
+          "sku": {
+            "type": "string",
+            "description": "optional SKU filter (flow rows: received, stowed, picked, reserved, unlocated)"
+          },
+          "binId": {
+            "type": "string",
+            "description": "optional bin filter (accuracy rows: cycle counts, discrepancies)"
+          },
+          "granularity": {
+            "type": "string",
+            "description": "optional time bucket granularity; only 'hour' is supported (the default)"
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ],
+        "additionalProperties": false
+      },
+      "name": "get_inventory_flow_accuracy_report",
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "rows": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "object",
+              "properties": {
+                "sku": {
+                  "type": "string"
+                },
+                "binId": {
+                  "type": "string"
+                },
+                "hourBucket": {
+                  "type": "string"
+                },
+                "receivedQuantity": {
+                  "type": "integer"
+                },
+                "stowedCount": {
+                  "type": "integer"
+                },
+                "pickedQuantity": {
+                  "type": "integer"
+                },
+                "reservationsCreated": {
+                  "type": "integer"
+                },
+                "reservationsExpired": {
+                  "type": "integer"
+                },
+                "reservationsRevoked": {
+                  "type": "integer"
+                },
+                "cycleCountsCompleted": {
+                  "type": "integer"
+                },
+                "discrepanciesDetected": {
+                  "type": "integer"
+                },
+                "unlocatedCount": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "sku",
+                "binId",
+                "hourBucket",
+                "receivedQuantity",
+                "stowedCount",
+                "pickedQuantity",
+                "reservationsCreated",
+                "reservationsExpired",
+                "reservationsRevoked",
+                "cycleCountsCompleted",
+                "discrepanciesDetected",
+                "unlocatedCount"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "rows"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "annotations": {
+        "idempotentHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Return one applied intra-site stock relocation by id: SKU, quantity, source and destination bin of one site, reason (SLOTTING, CONSOLIDATION, MANUAL), source reference (e.g. the slot-plan move), the source StockUnits drawn and the destination StockUnit created. Read-only.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "relocationId": {
+            "type": "string",
+            "description": "the id of an applied intra-site relocation (the relocation_id of a StockRelocated event, or the id POST /relocations returned)"
+          }
+        },
+        "required": [
+          "relocationId"
+        ],
+        "additionalProperties": false
+      },
+      "name": "get_relocation",
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "relocationId": {
+            "type": "string"
+          },
+          "siteCode": {
+            "type": "string"
+          },
+          "sku": {
+            "type": "string"
+          },
+          "fromBin": {
+            "type": "string"
+          },
+          "toBin": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "integer"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "sourceRef": {
+            "type": "string"
+          },
+          "destinationStockUnitId": {
+            "type": "string"
+          },
+          "legs": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "object",
+              "properties": {
+                "stockUnitId": {
+                  "type": "string"
+                },
+                "quantity": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "stockUnitId",
+                "quantity"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "occurredAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "relocationId",
+          "siteCode",
+          "sku",
+          "fromBin",
+          "toBin",
+          "quantity",
+          "reason",
+          "sourceRef",
+          "destinationStockUnitId",
+          "legs",
+          "occurredAt"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "annotations": {
+        "idempotentHint": false,
+        "readOnlyHint": true
+      },
+      "description": "List the stock units held out of usable inventory (damaged or otherwise not-Good receipt lines), oldest first, optionally filtered by reason (DAMAGED, QC_PENDING, SUSPECT, OTHER), SKU and age in hours. A held unit has no usable quantity and can never be reserved; a disposition (RELEASE, RETURN_TO_VENDOR, SCRAP, REWORK) is decided over REST, not here. Read-only.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "only units held for this reason: DAMAGED, QC_PENDING, SUSPECT or OTHER"
+          },
+          "sku": {
+            "type": "string",
+            "description": "only units of this SKU"
+          },
+          "olderThanHours": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "only units held for MORE than this many hours (the ageing filter)"
+          }
+        },
+        "additionalProperties": false
+      },
+      "name": "list_held_stock",
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "sku": {
+                  "type": "string"
+                },
+                "quantity": {
+                  "type": "integer"
+                },
+                "reason": {
+                  "type": "string"
+                },
+                "state": {
+                  "type": "string"
+                },
+                "receiptId": {
+                  "type": "string"
+                },
+                "asnNumber": {
+                  "type": "string"
+                },
+                "lineNo": {
+                  "type": "integer"
+                },
+                "ownerRef": {
+                  "type": "string"
+                },
+                "sscc": {
+                  "type": "string"
+                },
+                "lpns": {
+                  "type": [
+                    "null",
+                    "array"
+                  ],
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "heldAt": {
+                  "type": "string"
+                },
+                "reworkCount": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "id",
+                "sku",
+                "quantity",
+                "reason",
+                "state",
+                "receiptId",
+                "lineNo",
+                "lpns",
+                "heldAt",
+                "reworkCount"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "readOnlyHint": false
+      },
+      "description": "Revoke a reservation, returning its bound quantity to usable inventory so a failed physical delivery never strands an order. Rejected if the reservation is not found or already revoked.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "reservationId": {
+            "type": "string",
+            "description": "the id of the reservation to revoke; its quantity is returned to usable"
+          }
+        },
+        "required": [
+          "reservationId"
+        ],
+        "additionalProperties": false
+      },
+      "name": "revoke_reservation",
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "reservationId": {
+            "type": "string"
+          },
+          "revoked": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "reservationId",
+          "revoked"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ],
+  "resources": [],
+  "resourceTemplates": [
+    {
+      "description": "Usable quantity for a SKU: on-hand across all bins minus active reservations and held/unlocated stock.",
+      "mimeType": "application/json",
+      "name": "usable inventory by SKU",
+      "uriTemplate": "inventory://{sku}/usable"
+    }
+  ],
+  "prompts": [
+    {
+      "description": "Standard operating procedure for triaging low or blocked usable inventory using the inventory-storage MCP tools.",
+      "name": "triage_low_stock"
+    }
+  ]
+}

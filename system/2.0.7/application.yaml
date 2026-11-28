@@ -1,0 +1,38 @@
+# inventory-storage 2.0.7 (v2.0.7, 89deb13) - System Assets & Interaction Standard v0.4
+apiVersion: warehouse/application/v1
+application:
+  id: inventory-storage
+  name: Inventory Storage
+  kind: bounded-context
+  version: 2.0.7
+  description: Inventory & Storage — WMS-tier bounded context (chaotic/random stow, revocable reservations,
+    usable inventory)
+  repository: https://github.com/IQVO/inventory-storage
+  owners:
+  - claudioed
+  lifecycle: production
+subdomain:
+  id: wms
+  name: WMS
+  summary: 'Warehouse Management System: what is held where, in what state, and how it gets in.'
+boundedContext:
+  id: inventory-storage
+  name: Inventory Storage
+  classification: Core
+  tier: WMS
+  purpose: Authoritative record of what is held where and how much of it is usable. Implements chaotic
+    (random) stow and makes allocation a revocable reservation, so a failed physical pick never strands
+    an order.
+  publishes:
+  - warehouse.inventory.analytics
+  - warehouse.inventory.events
+tags:
+- stock
+- reservation
+- bin
+- product
+- inventory
+- transfer
+- report
+assets: system-assets.yaml
+interactions: interactions.yaml
