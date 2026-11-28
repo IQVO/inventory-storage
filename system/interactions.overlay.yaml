@@ -1,0 +1,1255 @@
+# Interactions of inventory-storage (STANDARD.md Part B): every call this
+# context MAKES (technology + operation + business) and every event it
+# consumes (subscriptions).
+#
+# Outbound rest: ONE edge, StowStock/StowContainer/BreakCase/FillTote/StowTote ->
+# facility-layout getLocationClassification (GET /locations/{locationCode}/classification),
+# live only when LOCATION_LOOKUP_MODE=http, the retained rollback of the Kafka-fed
+# facility cache (cmd/inventory/lookup.go, ADR 0013). Outbound mcp / a2a: NONE.
+# Everything else leaves as event.publish through the transactional outbox
+# (ADR 0017), on warehouse.inventory.events and its analytics copy
+# warehouse.inventory.analytics. The MCP tool and the A2A skill revoke_reservation
+# both drive RevokeReservation; every other MCP tool / A2A skill is a read.
+# LocationRecorded is raised in-process and is on no channel of apis/asyncapi.yaml.
+apiVersion: warehouse/interactions/v1
+application: ../application.yaml
+
+interactions:
+
+  # --- ReserveStock
+  - id: reserve-stock-publish-stock-reserved
+    technology: event.publish
+    operation:
+      asset: inventory-storage/asyncapi
+      id: consumeInventoryStorageEvents
+      effect: write
+      event: { channel: warehouse.inventory.events, type: com.warehouse.wms.inventory-storage.reservation.StockReserved }
+    business:
+      capability: inventory.reservation
+      process: reservation
+      useCase: ReserveStock
+      triggers:
+        - { kind: api, via: rest, ref: reserveStock, actor: human:inventory-operator }
+      purpose: "Announce a revocable reservation of usable stock against a demand reference."
+      criticality: best-effort
+      onFailure: outbox-retry
+  # --- ReserveFullCases
+  - id: reserve-full-cases-publish-stock-reserved
+    technology: event.publish
+    operation:
+      asset: inventory-storage/asyncapi
+      id: consumeInventoryStorageEvents
+      effect: write
+      event: { channel: warehouse.inventory.events, type: com.warehouse.wms.inventory-storage.reservation.StockReserved }
+    business:
+      capability: inventory.reservation
+      process: reservation
+      useCase: ReserveFullCases
+      triggers:
+        - { kind: api, via: rest, ref: reserveStock, actor: human:inventory-operator }
+      purpose: "Announce a revocable reservation of whole sealed cases against a demand reference."
+      criticality: best-effort
+      onFailure: outbox-retry
+  # --- RevokeReservation
+  - id: revoke-reservation-publish-reservation-revoked
+    technology: event.publish
+    operation:
+      asset: inventory-storage/asyncapi
+      id: consumeInventoryStorageEvents
+      effect: write
+      event: { channel: warehouse.inventory.events, type: com.warehouse.wms.inventory-storage.reservation.ReservationRevoked }
+    business:
+      capability: inventory.reservation
+      process: reservation-revocation
+      useCase: RevokeReservation
+      triggers:
+        - { kind: api, via: rest, ref: revokeReservation, actor: human:inventory-operator }
+        - { kind: api, via: mcp, ref: revoke_reservation, actor: agent:mcp-client }
+        - { kind: api, via: a2a, ref: revoke_reservation, actor: agent:a2a-client }
+      purpose: "Announce that a reservation was revoked and its quantity returned to usable stock."
+      criticality: best-effort
+      onFailure: outbox-retry
+  # --- AllocateTransferStock
+  - id: allocate-transfer-stock-publish-transfer-stock-allocated
+    technology: event.publish
+    operation:
+      asset: inventory-storage/asyncapi
+      id: consumeInventoryStorageEvents
+      effect: write
+      event: { channel: warehouse.inventory.events, type: com.warehouse.wms.inventory-storage.reservation.TransferStockAllocated }
+    business:
+      capability: inventory.transfer-allocation
+      process: transfer-allocation
+      useCase: AllocateTransferStock
+      triggers:
+        - { kind: event, ref: com.warehouse.wes.network-inventory-planning.transfer.TransferAllocationRequested, actor: system }
+      purpose: "Reply to a transfer-allocation command: origin stock was held for the transfer line."
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: allocate-transfer-stock-publish-transfer-stock-allocation-rejected
+    technology: event.publish
+    operation:
+      asset: inventory-storage/asyncapi
+      id: consumeInventoryStorageEvents
+      effect: write
+      event: { channel: warehouse.inventory.events, type: com.warehouse.wms.inventory-storage.reservation.TransferStockAllocationRejected }
+    business:
+      capability: inventory.transfer-allocation
+      process: transfer-allocation
+      useCase: AllocateTransferStock
+      triggers:
+        - { kind: event, ref: com.warehouse.wes.network-inventory-planning.transfer.TransferAllocationRequested, actor: system }
+      purpose: "Reply to a transfer-allocation command: the origin could not hold the stock (unknown site, insufficient usable, idempotency conflict)."
+      criticality: best-effort
+      onFailure: outbox-retry
+  # --- ReleaseTransferAllocation
+  - id: release-transfer-allocation-publish-transfer-stock-allocation-released
+    technology: event.publish
+    operation:
+      asset: inventory-storage/asyncapi
+      id: consumeInventoryStorageEvents
+      effect: write
+      event: { channel: warehouse.inventory.events, type: com.warehouse.wms.inventory-storage.reservation.TransferStockAllocationReleased }
+    business:
+      capability: inventory.transfer-allocation
+      process: transfer-allocation-release
+      useCase: ReleaseTransferAllocation
+      triggers:
+        - { kind: event, ref: com.warehouse.wes.network-inventory-planning.transfer.TransferAllocationReleaseRequested, actor: system }
+      purpose: "Reply to a transfer-allocation release command: the origin hold of a cancelled transfer is resolved."
+      criticality: best-effort
+      onFailure: outbox-retry
+  # --- StageTransferReceipt
+  - id: stage-transfer-receipt-publish-transfer-receipt-staged
+    technology: event.publish
+    operation:
+      asset: inventory-storage/asyncapi
+      id: consumeInventoryStorageEvents
+      effect: write
+      event: { channel: warehouse.inventory.events, type: com.warehouse.wms.inventory-storage.stock.TransferReceiptStaged }
+    business:
+      capability: inventory.transfer-receipt
+      process: transfer-receipt
+      useCase: StageTransferReceipt
+      triggers:
+        - { kind: api, via: rest, ref: stageTransferReceipt, actor: human:inventory-operator }
+      purpose: "Announce the counted destination arrival of a transfer line, with its variance against the expected quantity."
+      criticality: best-effort
+      onFailure: outbox-retry
+  # --- StowTransferStock
+  - id: stow-transfer-stock-publish-transfer-stock-stowed
+    technology: event.publish
+    operation:
+      asset: inventory-storage/asyncapi
+      id: consumeInventoryStorageEvents
+      effect: write
+      event: { channel: warehouse.inventory.events, type: com.warehouse.wms.inventory-storage.stock.TransferStockStowed }
+    business:
+      capability: inventory.transfer-receipt
+      process: transfer-receipt-stow
+      useCase: StowTransferStock
+      triggers:
+        - { kind: api, via: rest, ref: stowTransferStock, actor: human:inventory-operator }
+      purpose: "Announce that a staged transfer receipt was stowed into destination bins."
+      criticality: best-effort
+      onFailure: outbox-retry
+  # --- RelocateStock
+  - id: relocate-stock-publish-stock-relocated
+    technology: event.publish
+    operation:
+      asset: inventory-storage/asyncapi
+      id: consumeInventoryStorageEvents
+      effect: write
+      event: { channel: warehouse.inventory.events, type: com.warehouse.wms.inventory-storage.stock.StockRelocated }
+    business:
+      capability: inventory.relocation
+      process: relocation
+      useCase: RelocateStock
+      triggers:
+        - { kind: api, via: rest, ref: relocateStock, actor: human:inventory-operator }
+        - { kind: event, ref: com.warehouse.wes.fulfillment-execution.task.TaskCompleted, actor: system }
+      purpose: "Announce an intra-site move of a SKU between two bins."
+      criticality: best-effort
+      onFailure: outbox-retry
+  # --- ReserveStock
+  - id: reserve-stock-publish-bin-stock-level-changed
+    technology: event.publish
+    operation:
+      asset: inventory-storage/asyncapi
+      id: consumeInventoryStorageEvents
+      effect: write
+      event: { channel: warehouse.inventory.events, type: com.warehouse.wms.inventory-storage.stock.BinStockLevelChanged }
+    business:
+      capability: inventory.reservation
+      process: reservation
+      useCase: ReserveStock
+      triggers:
+        - { kind: api, via: rest, ref: reserveStock, actor: human:inventory-operator }
+      purpose: "Announce the final absolute on-hand and reserved level of a (bin, SKU) after a reserve."
+      criticality: best-effort
+      onFailure: outbox-retry
+  # --- ReserveFullCases
+  - id: reserve-full-cases-publish-bin-stock-level-changed
+    technology: event.publish
+    operation:
+      asset: inventory-storage/asyncapi
+      id: consumeInventoryStorageEvents
+      effect: write
+      event: { channel: warehouse.inventory.events, type: com.warehouse.wms.inventory-storage.stock.BinStockLevelChanged }
+    business:
+      capability: inventory.reservation
+      process: reservation
+      useCase: ReserveFullCases
+      triggers:
+        - { kind: api, via: rest, ref: reserveStock, actor: human:inventory-operator }
+      purpose: "Announce the final absolute on-hand and reserved level of a (bin, SKU) after a reserve of whole cases."
+      criticality: best-effort
+      onFailure: outbox-retry
+  # --- RevokeReservation
+  - id: revoke-reservation-publish-bin-stock-level-changed
+    technology: event.publish
+    operation:
+      asset: inventory-storage/asyncapi
+      id: consumeInventoryStorageEvents
+      effect: write
+      event: { channel: warehouse.inventory.events, type: com.warehouse.wms.inventory-storage.stock.BinStockLevelChanged }
+    business:
+      capability: inventory.reservation
+      process: reservation-revocation
+      useCase: RevokeReservation
+      triggers:
+        - { kind: api, via: rest, ref: revokeReservation, actor: human:inventory-operator }
+        - { kind: api, via: mcp, ref: revoke_reservation, actor: agent:mcp-client }
+        - { kind: api, via: a2a, ref: revoke_reservation, actor: agent:a2a-client }
+      purpose: "Announce the final absolute on-hand and reserved level of a (bin, SKU) after a revoke."
+      criticality: best-effort
+      onFailure: outbox-retry
+  # --- ConfirmPick
+  - id: confirm-pick-publish-bin-stock-level-changed
+    technology: event.publish
+    operation:
+      asset: inventory-storage/asyncapi
+      id: consumeInventoryStorageEvents
+      effect: write
+      event: { channel: warehouse.inventory.events, type: com.warehouse.wms.inventory-storage.stock.BinStockLevelChanged }
+    business:
+      capability: inventory.reservation
+      process: pick-confirmation
+      useCase: ConfirmPick
+      triggers:
+        - { kind: api, via: rest, ref: confirmPick, actor: human:inventory-operator }
+        - { kind: event, ref: com.warehouse.wes.fulfillment-execution.task.TaskCompleted, actor: system }
+      purpose: "Announce the final absolute on-hand and reserved level of a (bin, SKU) after a pick."
+      criticality: best-effort
+      onFailure: outbox-retry
+  # --- ConfirmPicksForOrder
+  - id: confirm-picks-for-order-publish-bin-stock-level-changed
+    technology: event.publish
+    operation:
+      asset: inventory-storage/asyncapi
+      id: consumeInventoryStorageEvents
+      effect: write
+      event: { channel: warehouse.inventory.events, type: com.warehouse.wms.inventory-storage.stock.BinStockLevelChanged }
+    business:
+      capability: inventory.reservation
+      process: pick-confirmation
+      useCase: ConfirmPicksForOrder
+      triggers:
+        - { kind: event, ref: com.warehouse.wes.fulfillment-execution.task.TaskCompleted, actor: system }
+      purpose: "Announce the final absolute on-hand and reserved level of a (bin, SKU) after a pick or lazy expiry."
+      criticality: best-effort
+      onFailure: outbox-retry
+  # --- GetReservationsByDemandRef
+  - id: get-reservations-by-demand-ref-publish-bin-stock-level-changed
+    technology: event.publish
+    operation:
+      asset: inventory-storage/asyncapi
+      id: consumeInventoryStorageEvents
+      effect: write
+      event: { channel: warehouse.inventory.events, type: com.warehouse.wms.inventory-storage.stock.BinStockLevelChanged }
+    business:
+      capability: inventory.reservation
+      process: reservation-lookup
+      useCase: GetReservationsByDemandRef
+      triggers:
+        - { kind: api, via: rest, ref: getReservationsByDemandRef, actor: human:inventory-operator }
+      purpose: "Announce the final absolute on-hand and reserved level of a (bin, SKU) after a lazy expiry of a due reservation."
+      criticality: best-effort
+      onFailure: outbox-retry
+  # --- RunCycleCount
+  - id: run-cycle-count-publish-bin-stock-level-changed
+    technology: event.publish
+    operation:
+      asset: inventory-storage/asyncapi
+      id: consumeInventoryStorageEvents
+      effect: write
+      event: { channel: warehouse.inventory.events, type: com.warehouse.wms.inventory-storage.stock.BinStockLevelChanged }
+    business:
+      capability: inventory.cycle-count
+      process: cycle-count
+      useCase: RunCycleCount
+      triggers:
+        - { kind: api, via: rest, ref: runCycleCount, actor: human:inventory-controller }
+      purpose: "Announce the final absolute on-hand and reserved level of a (bin, SKU) after a count."
+      criticality: best-effort
+      onFailure: outbox-retry
+  # --- StowStock
+  - id: stow-stock-publish-bin-stock-level-changed
+    technology: event.publish
+    operation:
+      asset: inventory-storage/asyncapi
+      id: consumeInventoryStorageEvents
+      effect: write
+      event: { channel: warehouse.inventory.events, type: com.warehouse.wms.inventory-storage.stock.BinStockLevelChanged }
+    business:
+      capability: inventory.chaotic-stow
+      process: stow
+      useCase: StowStock
+      triggers:
+        - { kind: api, via: rest, ref: stowStock, actor: human:inventory-operator }
+      purpose: "Announce the final absolute on-hand and reserved level of a (bin, SKU) after a stow."
+      criticality: best-effort
+      onFailure: outbox-retry
+  # --- StowContainer
+  - id: stow-container-publish-bin-stock-level-changed
+    technology: event.publish
+    operation:
+      asset: inventory-storage/asyncapi
+      id: consumeInventoryStorageEvents
+      effect: write
+      event: { channel: warehouse.inventory.events, type: com.warehouse.wms.inventory-storage.stock.BinStockLevelChanged }
+    business:
+      capability: inventory.container
+      process: container-stow
+      useCase: StowContainer
+      triggers:
+        - { kind: api, via: rest, ref: stowContainer, actor: human:inventory-operator }
+      purpose: "Announce the final absolute on-hand and reserved level of a (bin, SKU) after a stow or restow of a case."
+      criticality: best-effort
+      onFailure: outbox-retry
+  # --- BreakCase
+  - id: break-case-publish-bin-stock-level-changed
+    technology: event.publish
+    operation:
+      asset: inventory-storage/asyncapi
+      id: consumeInventoryStorageEvents
+      effect: write
+      event: { channel: warehouse.inventory.events, type: com.warehouse.wms.inventory-storage.stock.BinStockLevelChanged }
+    business:
+      capability: inventory.container
+      process: case-break
+      useCase: BreakCase
+      triggers:
+        - { kind: api, via: rest, ref: breakCase, actor: human:inventory-operator }
+      purpose: "Announce the final absolute on-hand and reserved level of a (bin, SKU) after a case break."
+      criticality: best-effort
+      onFailure: outbox-retry
+  # --- FillTote
+  - id: fill-tote-publish-bin-stock-level-changed
+    technology: event.publish
+    operation:
+      asset: inventory-storage/asyncapi
+      id: consumeInventoryStorageEvents
+      effect: write
+      event: { channel: warehouse.inventory.events, type: com.warehouse.wms.inventory-storage.stock.BinStockLevelChanged }
+    business:
+      capability: inventory.tote
+      process: tote-fill
+      useCase: FillTote
+      triggers:
+        - { kind: api, via: rest, ref: fillTote, actor: human:inventory-operator }
+      purpose: "Announce the final absolute on-hand and reserved level of a (bin, SKU) after a tote fill."
+      criticality: best-effort
+      onFailure: outbox-retry
+  # --- StowTote
+  - id: stow-tote-publish-bin-stock-level-changed
+    technology: event.publish
+    operation:
+      asset: inventory-storage/asyncapi
+      id: consumeInventoryStorageEvents
+      effect: write
+      event: { channel: warehouse.inventory.events, type: com.warehouse.wms.inventory-storage.stock.BinStockLevelChanged }
+    business:
+      capability: inventory.tote
+      process: tote-stow
+      useCase: StowTote
+      triggers:
+        - { kind: api, via: rest, ref: stowTote, actor: human:inventory-operator }
+      purpose: "Announce the final absolute on-hand and reserved level of a (bin, SKU) after a tote stow."
+      criticality: best-effort
+      onFailure: outbox-retry
+  # --- StowTransferStock
+  - id: stow-transfer-stock-publish-bin-stock-level-changed
+    technology: event.publish
+    operation:
+      asset: inventory-storage/asyncapi
+      id: consumeInventoryStorageEvents
+      effect: write
+      event: { channel: warehouse.inventory.events, type: com.warehouse.wms.inventory-storage.stock.BinStockLevelChanged }
+    business:
+      capability: inventory.transfer-receipt
+      process: transfer-receipt-stow
+      useCase: StowTransferStock
+      triggers:
+        - { kind: api, via: rest, ref: stowTransferStock, actor: human:inventory-operator }
+      purpose: "Announce the final absolute on-hand and reserved level of a (bin, SKU) after a transfer stow."
+      criticality: best-effort
+      onFailure: outbox-retry
+  # --- RelocateStock
+  - id: relocate-stock-publish-bin-stock-level-changed
+    technology: event.publish
+    operation:
+      asset: inventory-storage/asyncapi
+      id: consumeInventoryStorageEvents
+      effect: write
+      event: { channel: warehouse.inventory.events, type: com.warehouse.wms.inventory-storage.stock.BinStockLevelChanged }
+    business:
+      capability: inventory.relocation
+      process: relocation
+      useCase: RelocateStock
+      triggers:
+        - { kind: api, via: rest, ref: relocateStock, actor: human:inventory-operator }
+        - { kind: event, ref: com.warehouse.wes.fulfillment-execution.task.TaskCompleted, actor: system }
+      purpose: "Announce the final absolute on-hand and reserved level of a (bin, SKU) after a relocation."
+      criticality: best-effort
+      onFailure: outbox-retry
+  # --- AllocateTransferStock
+  - id: allocate-transfer-stock-publish-bin-stock-level-changed
+    technology: event.publish
+    operation:
+      asset: inventory-storage/asyncapi
+      id: consumeInventoryStorageEvents
+      effect: write
+      event: { channel: warehouse.inventory.events, type: com.warehouse.wms.inventory-storage.stock.BinStockLevelChanged }
+    business:
+      capability: inventory.transfer-allocation
+      process: transfer-allocation
+      useCase: AllocateTransferStock
+      triggers:
+        - { kind: event, ref: com.warehouse.wes.network-inventory-planning.transfer.TransferAllocationRequested, actor: system }
+      purpose: "Announce the final absolute on-hand and reserved level of a (bin, SKU) after a transfer allocation."
+      criticality: best-effort
+      onFailure: outbox-retry
+  # --- ReleaseTransferAllocation
+  - id: release-transfer-allocation-publish-bin-stock-level-changed
+    technology: event.publish
+    operation:
+      asset: inventory-storage/asyncapi
+      id: consumeInventoryStorageEvents
+      effect: write
+      event: { channel: warehouse.inventory.events, type: com.warehouse.wms.inventory-storage.stock.BinStockLevelChanged }
+    business:
+      capability: inventory.transfer-allocation
+      process: transfer-allocation-release
+      useCase: ReleaseTransferAllocation
+      triggers:
+        - { kind: event, ref: com.warehouse.wes.network-inventory-planning.transfer.TransferAllocationReleaseRequested, actor: system }
+      purpose: "Announce the final absolute on-hand and reserved level of a (bin, SKU) after a transfer allocation release."
+      criticality: best-effort
+      onFailure: outbox-retry
+  # --- RunCycleCount
+  - id: run-cycle-count-publish-discrepancy-detected
+    technology: event.publish
+    operation:
+      asset: inventory-storage/asyncapi
+      id: consumeInventoryStorageEvents
+      effect: write
+      event: { channel: warehouse.inventory.events, type: com.warehouse.wms.inventory-storage.bin.DiscrepancyDetected }
+    business:
+      capability: inventory.cycle-count
+      process: cycle-count
+      useCase: RunCycleCount
+      triggers:
+        - { kind: api, via: rest, ref: runCycleCount, actor: human:inventory-controller }
+      purpose: "Announce that a counted bin quantity differs from the system quantity (promoted exception fact)."
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: run-cycle-count-publish-item-unlocated
+    technology: event.publish
+    operation:
+      asset: inventory-storage/asyncapi
+      id: consumeInventoryStorageEvents
+      effect: write
+      event: { channel: warehouse.inventory.events, type: com.warehouse.wms.inventory-storage.stock.ItemUnlocated }
+    business:
+      capability: inventory.cycle-count
+      process: cycle-count
+      useCase: RunCycleCount
+      triggers:
+        - { kind: api, via: rest, ref: runCycleCount, actor: human:inventory-controller }
+      purpose: "Announce stock a cycle count could not account for, flagged Unlocated (promoted exception fact)."
+      criticality: best-effort
+      onFailure: outbox-retry
+  # --- StowStock
+  - id: stow-stock-publish-item-stowed
+    technology: event.publish
+    operation:
+      asset: inventory-storage/asyncapi
+      id: consumeInventoryStorageEvents
+      effect: write
+      event: { channel: warehouse.inventory.events, type: com.warehouse.wms.inventory-storage.stock.ItemStowed }
+    business:
+      capability: inventory.chaotic-stow
+      process: stow
+      useCase: StowStock
+      triggers:
+        - { kind: api, via: rest, ref: stowStock, actor: human:inventory-operator }
+      purpose: "Announce stock placed in a bin with item scan and location scan (promoted fact)."
+      criticality: best-effort
+      onFailure: outbox-retry
+  # --- StowContainer
+  - id: stow-container-publish-item-stowed
+    technology: event.publish
+    operation:
+      asset: inventory-storage/asyncapi
+      id: consumeInventoryStorageEvents
+      effect: write
+      event: { channel: warehouse.inventory.events, type: com.warehouse.wms.inventory-storage.stock.ItemStowed }
+    business:
+      capability: inventory.container
+      process: container-stow
+      useCase: StowContainer
+      triggers:
+        - { kind: api, via: rest, ref: stowContainer, actor: human:inventory-operator }
+      purpose: "Announce stock placed in a bin with item scan and location scan (promoted fact)."
+      criticality: best-effort
+      onFailure: outbox-retry
+  # --- FillTote
+  - id: fill-tote-publish-item-stowed
+    technology: event.publish
+    operation:
+      asset: inventory-storage/asyncapi
+      id: consumeInventoryStorageEvents
+      effect: write
+      event: { channel: warehouse.inventory.events, type: com.warehouse.wms.inventory-storage.stock.ItemStowed }
+    business:
+      capability: inventory.tote
+      process: tote-fill
+      useCase: FillTote
+      triggers:
+        - { kind: api, via: rest, ref: fillTote, actor: human:inventory-operator }
+      purpose: "Announce stock placed in a bin with item scan and location scan (promoted fact)."
+      criticality: best-effort
+      onFailure: outbox-retry
+  # --- ContainerLinker
+  - id: container-linker-publish-container-registered
+    technology: event.publish
+    operation:
+      asset: inventory-storage/asyncapi
+      id: consumeInventoryStorageEvents
+      effect: write
+      event: { channel: warehouse.inventory.events, type: com.warehouse.wms.inventory-storage.container.ContainerRegistered }
+    business:
+      capability: inventory.container
+      process: container-registration
+      useCase: ContainerLinker
+      triggers:
+        - { kind: event, ref: com.warehouse.wms.inbound-receiving.receipt.ReceiptLineReceived, actor: system }
+        - { kind: event, ref: com.warehouse.wms.inbound-receiving.receipt.ReceiptCartonReceived, actor: system }
+        - { kind: event, ref: com.warehouse.wms.product-master.product.ProductPackLevelDeclared, actor: system }
+      purpose: "Announce a container (LPN) registered from a received carton and its product pack level."
+      criticality: best-effort
+      onFailure: outbox-retry
+  # --- StowContainer
+  - id: stow-container-publish-container-stowed
+    technology: event.publish
+    operation:
+      asset: inventory-storage/asyncapi
+      id: consumeInventoryStorageEvents
+      effect: write
+      event: { channel: warehouse.inventory.events, type: com.warehouse.wms.inventory-storage.container.ContainerStowed }
+    business:
+      capability: inventory.container
+      process: container-stow
+      useCase: StowContainer
+      triggers:
+        - { kind: api, via: rest, ref: stowContainer, actor: human:inventory-operator }
+      purpose: "Announce a sealed case stowed or restowed into a bin."
+      criticality: best-effort
+      onFailure: outbox-retry
+  # --- BreakCase
+  - id: break-case-publish-case-broken
+    technology: event.publish
+    operation:
+      asset: inventory-storage/asyncapi
+      id: consumeInventoryStorageEvents
+      effect: write
+      event: { channel: warehouse.inventory.events, type: com.warehouse.wms.inventory-storage.container.CaseBroken }
+    business:
+      capability: inventory.container
+      process: case-break
+      useCase: BreakCase
+      triggers:
+        - { kind: api, via: rest, ref: breakCase, actor: human:inventory-operator }
+      purpose: "Announce a sealed case broken into loose eaches in a loose bin."
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: break-case-publish-container-emptied
+    technology: event.publish
+    operation:
+      asset: inventory-storage/asyncapi
+      id: consumeInventoryStorageEvents
+      effect: write
+      event: { channel: warehouse.inventory.events, type: com.warehouse.wms.inventory-storage.container.ContainerEmptied }
+    business:
+      capability: inventory.container
+      process: case-break
+      useCase: BreakCase
+      triggers:
+        - { kind: api, via: rest, ref: breakCase, actor: human:inventory-operator }
+      purpose: "Announce a container emptied because its case was broken."
+      criticality: best-effort
+      onFailure: outbox-retry
+  # --- ConfirmPick
+  - id: confirm-pick-publish-container-emptied
+    technology: event.publish
+    operation:
+      asset: inventory-storage/asyncapi
+      id: consumeInventoryStorageEvents
+      effect: write
+      event: { channel: warehouse.inventory.events, type: com.warehouse.wms.inventory-storage.container.ContainerEmptied }
+    business:
+      capability: inventory.reservation
+      process: pick-confirmation
+      useCase: ConfirmPick
+      triggers:
+        - { kind: api, via: rest, ref: confirmPick, actor: human:inventory-operator }
+        - { kind: event, ref: com.warehouse.wes.fulfillment-execution.task.TaskCompleted, actor: system }
+      purpose: "Announce a container emptied because its whole case was picked."
+      criticality: best-effort
+      onFailure: outbox-retry
+  # --- RunCycleCount
+  - id: run-cycle-count-publish-container-emptied
+    technology: event.publish
+    operation:
+      asset: inventory-storage/asyncapi
+      id: consumeInventoryStorageEvents
+      effect: write
+      event: { channel: warehouse.inventory.events, type: com.warehouse.wms.inventory-storage.container.ContainerEmptied }
+    business:
+      capability: inventory.cycle-count
+      process: cycle-count
+      useCase: RunCycleCount
+      triggers:
+        - { kind: api, via: rest, ref: runCycleCount, actor: human:inventory-controller }
+      purpose: "Announce a container emptied because a cycle count could not find its case."
+      criticality: best-effort
+      onFailure: outbox-retry
+  # --- RegisterTote
+  - id: register-tote-publish-tote-registered
+    technology: event.publish
+    operation:
+      asset: inventory-storage/asyncapi
+      id: consumeInventoryStorageEvents
+      effect: write
+      event: { channel: warehouse.inventory.events, type: com.warehouse.wms.inventory-storage.tote.ToteRegistered }
+    business:
+      capability: inventory.tote
+      process: tote-registration
+      useCase: RegisterTote
+      triggers:
+        - { kind: api, via: rest, ref: registerTote, actor: human:inventory-operator }
+      purpose: "Announce a tote registered by its license plate."
+      criticality: best-effort
+      onFailure: outbox-retry
+  # --- FillTote
+  - id: fill-tote-publish-tote-filled
+    technology: event.publish
+    operation:
+      asset: inventory-storage/asyncapi
+      id: consumeInventoryStorageEvents
+      effect: write
+      event: { channel: warehouse.inventory.events, type: com.warehouse.wms.inventory-storage.tote.ToteFilled }
+    business:
+      capability: inventory.tote
+      process: tote-fill
+      useCase: FillTote
+      triggers:
+        - { kind: api, via: rest, ref: fillTote, actor: human:inventory-operator }
+      purpose: "Announce loose eaches filled into a tote at its current bin."
+      criticality: best-effort
+      onFailure: outbox-retry
+  # --- StowTote
+  - id: stow-tote-publish-tote-stowed
+    technology: event.publish
+    operation:
+      asset: inventory-storage/asyncapi
+      id: consumeInventoryStorageEvents
+      effect: write
+      event: { channel: warehouse.inventory.events, type: com.warehouse.wms.inventory-storage.tote.ToteStowed }
+    business:
+      capability: inventory.tote
+      process: tote-stow
+      useCase: StowTote
+      triggers:
+        - { kind: api, via: rest, ref: stowTote, actor: human:inventory-operator }
+      purpose: "Announce a tote and all its contents stowed into a bin."
+      criticality: best-effort
+      onFailure: outbox-retry
+  # --- HoldStock
+  - id: hold-stock-publish-stock-held
+    technology: event.publish
+    operation:
+      asset: inventory-storage/asyncapi
+      id: consumeInventoryStorageEvents
+      effect: write
+      event: { channel: warehouse.inventory.events, type: com.warehouse.wms.inventory-storage.stock.StockHeld }
+    business:
+      capability: inventory.held-stock
+      process: held-stock
+      useCase: HoldStock
+      triggers:
+        - { kind: event, ref: com.warehouse.wms.inbound-receiving.receipt.ReceiptLineReceived, actor: system }
+      purpose: "Announce a received quantity held out of usable stock (never reservable until dispositioned)."
+      criticality: best-effort
+      onFailure: outbox-retry
+  # --- DecideHeldDisposition
+  - id: decide-held-disposition-publish-stock-released
+    technology: event.publish
+    operation:
+      asset: inventory-storage/asyncapi
+      id: consumeInventoryStorageEvents
+      effect: write
+      event: { channel: warehouse.inventory.events, type: com.warehouse.wms.inventory-storage.stock.StockReleased }
+    business:
+      capability: inventory.held-stock
+      process: held-stock-disposition
+      useCase: DecideHeldDisposition
+      triggers:
+        - { kind: api, via: rest, ref: decideHeldDisposition, actor: human:inventory-controller }
+      purpose: "Announce a held unit released back to staged stock by a RELEASE disposition."
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: decide-held-disposition-publish-stock-dispositioned
+    technology: event.publish
+    operation:
+      asset: inventory-storage/asyncapi
+      id: consumeInventoryStorageEvents
+      effect: write
+      event: { channel: warehouse.inventory.events, type: com.warehouse.wms.inventory-storage.stock.StockDispositioned }
+    business:
+      capability: inventory.held-stock
+      process: held-stock-disposition
+      useCase: DecideHeldDisposition
+      triggers:
+        - { kind: api, via: rest, ref: decideHeldDisposition, actor: human:inventory-controller }
+      purpose: "Announce the disposition decided for a held unit (RELEASE, RETURN_TO_VENDOR, SCRAP or REWORK)."
+      criticality: best-effort
+      onFailure: outbox-retry
+  # --- ReceiveStock
+  - id: receive-stock-publish-stock-received-analytics
+    technology: event.publish
+    operation:
+      asset: inventory-storage/asyncapi
+      id: consumeInventoryStorageAnalytics
+      effect: write
+      event: { channel: warehouse.inventory.analytics, type: com.warehouse.wms.inventory-storage.stock.StockReceived }
+    business:
+      capability: inventory.stock-receipt
+      process: stock-receipt
+      useCase: ReceiveStock
+      triggers:
+        - { kind: api, via: rest, ref: receiveStock, actor: human:inventory-operator }
+        - { kind: api, via: rest, ref: decideHeldDisposition, actor: human:inventory-controller }
+        - { kind: event, ref: com.warehouse.wms.inbound-receiving.receipt.ReceiptLineReceived, actor: system }
+        - { kind: event, ref: com.warehouse.wms.returns-processing.disposition.ReturnLineStaged, actor: system }
+      purpose: "Analytics copy of StockReceived for the Inventory Flow & Accuracy read model and the data platform."
+      criticality: best-effort
+      onFailure: outbox-retry
+  # --- StowStock
+  - id: stow-stock-publish-item-stowed-analytics
+    technology: event.publish
+    operation:
+      asset: inventory-storage/asyncapi
+      id: consumeInventoryStorageAnalytics
+      effect: write
+      event: { channel: warehouse.inventory.analytics, type: com.warehouse.wms.inventory-storage.stock.ItemStowed }
+    business:
+      capability: inventory.chaotic-stow
+      process: stow
+      useCase: StowStock
+      triggers:
+        - { kind: api, via: rest, ref: stowStock, actor: human:inventory-operator }
+      purpose: "Analytics copy of ItemStowed for the Inventory Flow & Accuracy read model and the data platform."
+      criticality: best-effort
+      onFailure: outbox-retry
+  # --- StowContainer
+  - id: stow-container-publish-item-stowed-analytics
+    technology: event.publish
+    operation:
+      asset: inventory-storage/asyncapi
+      id: consumeInventoryStorageAnalytics
+      effect: write
+      event: { channel: warehouse.inventory.analytics, type: com.warehouse.wms.inventory-storage.stock.ItemStowed }
+    business:
+      capability: inventory.container
+      process: container-stow
+      useCase: StowContainer
+      triggers:
+        - { kind: api, via: rest, ref: stowContainer, actor: human:inventory-operator }
+      purpose: "Analytics copy of ItemStowed for the Inventory Flow & Accuracy read model and the data platform."
+      criticality: best-effort
+      onFailure: outbox-retry
+  # --- FillTote
+  - id: fill-tote-publish-item-stowed-analytics
+    technology: event.publish
+    operation:
+      asset: inventory-storage/asyncapi
+      id: consumeInventoryStorageAnalytics
+      effect: write
+      event: { channel: warehouse.inventory.analytics, type: com.warehouse.wms.inventory-storage.stock.ItemStowed }
+    business:
+      capability: inventory.tote
+      process: tote-fill
+      useCase: FillTote
+      triggers:
+        - { kind: api, via: rest, ref: fillTote, actor: human:inventory-operator }
+      purpose: "Analytics copy of ItemStowed for the Inventory Flow & Accuracy read model and the data platform."
+      criticality: best-effort
+      onFailure: outbox-retry
+  # --- RunCycleCount
+  - id: run-cycle-count-publish-item-unlocated-analytics
+    technology: event.publish
+    operation:
+      asset: inventory-storage/asyncapi
+      id: consumeInventoryStorageAnalytics
+      effect: write
+      event: { channel: warehouse.inventory.analytics, type: com.warehouse.wms.inventory-storage.stock.ItemUnlocated }
+    business:
+      capability: inventory.cycle-count
+      process: cycle-count
+      useCase: RunCycleCount
+      triggers:
+        - { kind: api, via: rest, ref: runCycleCount, actor: human:inventory-controller }
+      purpose: "Analytics copy of ItemUnlocated for the Inventory Flow & Accuracy read model and the data platform."
+      criticality: best-effort
+      onFailure: outbox-retry
+  # --- ReserveStock
+  - id: reserve-stock-publish-stock-reserved-analytics
+    technology: event.publish
+    operation:
+      asset: inventory-storage/asyncapi
+      id: consumeInventoryStorageAnalytics
+      effect: write
+      event: { channel: warehouse.inventory.analytics, type: com.warehouse.wms.inventory-storage.reservation.StockReserved }
+    business:
+      capability: inventory.reservation
+      process: reservation
+      useCase: ReserveStock
+      triggers:
+        - { kind: api, via: rest, ref: reserveStock, actor: human:inventory-operator }
+      purpose: "Analytics copy of StockReserved for the Inventory Flow & Accuracy read model and the data platform."
+      criticality: best-effort
+      onFailure: outbox-retry
+  # --- ReserveFullCases
+  - id: reserve-full-cases-publish-stock-reserved-analytics
+    technology: event.publish
+    operation:
+      asset: inventory-storage/asyncapi
+      id: consumeInventoryStorageAnalytics
+      effect: write
+      event: { channel: warehouse.inventory.analytics, type: com.warehouse.wms.inventory-storage.reservation.StockReserved }
+    business:
+      capability: inventory.reservation
+      process: reservation
+      useCase: ReserveFullCases
+      triggers:
+        - { kind: api, via: rest, ref: reserveStock, actor: human:inventory-operator }
+      purpose: "Analytics copy of StockReserved for the Inventory Flow & Accuracy read model and the data platform."
+      criticality: best-effort
+      onFailure: outbox-retry
+  # --- ConfirmPick
+  - id: confirm-pick-publish-stock-picked-analytics
+    technology: event.publish
+    operation:
+      asset: inventory-storage/asyncapi
+      id: consumeInventoryStorageAnalytics
+      effect: write
+      event: { channel: warehouse.inventory.analytics, type: com.warehouse.wms.inventory-storage.reservation.StockPicked }
+    business:
+      capability: inventory.reservation
+      process: pick-confirmation
+      useCase: ConfirmPick
+      triggers:
+        - { kind: api, via: rest, ref: confirmPick, actor: human:inventory-operator }
+        - { kind: event, ref: com.warehouse.wes.fulfillment-execution.task.TaskCompleted, actor: system }
+      purpose: "Analytics copy of StockPicked for the Inventory Flow & Accuracy read model and the data platform."
+      criticality: best-effort
+      onFailure: outbox-retry
+  # --- ReserveStock
+  - id: reserve-stock-publish-reservation-expired-analytics
+    technology: event.publish
+    operation:
+      asset: inventory-storage/asyncapi
+      id: consumeInventoryStorageAnalytics
+      effect: write
+      event: { channel: warehouse.inventory.analytics, type: com.warehouse.wms.inventory-storage.reservation.ReservationExpired }
+    business:
+      capability: inventory.reservation
+      process: reservation
+      useCase: ReserveStock
+      triggers:
+        - { kind: api, via: rest, ref: reserveStock, actor: human:inventory-operator }
+      purpose: "Analytics record that a timed-out ACTIVE reservation was lazily expired and its quantity returned to usable stock."
+      criticality: best-effort
+      onFailure: outbox-retry
+  # --- ReserveFullCases
+  - id: reserve-full-cases-publish-reservation-expired-analytics
+    technology: event.publish
+    operation:
+      asset: inventory-storage/asyncapi
+      id: consumeInventoryStorageAnalytics
+      effect: write
+      event: { channel: warehouse.inventory.analytics, type: com.warehouse.wms.inventory-storage.reservation.ReservationExpired }
+    business:
+      capability: inventory.reservation
+      process: reservation
+      useCase: ReserveFullCases
+      triggers:
+        - { kind: api, via: rest, ref: reserveStock, actor: human:inventory-operator }
+      purpose: "Analytics record that a timed-out ACTIVE reservation was lazily expired and its quantity returned to usable stock."
+      criticality: best-effort
+      onFailure: outbox-retry
+  # --- RevokeReservation
+  - id: revoke-reservation-publish-reservation-expired-analytics
+    technology: event.publish
+    operation:
+      asset: inventory-storage/asyncapi
+      id: consumeInventoryStorageAnalytics
+      effect: write
+      event: { channel: warehouse.inventory.analytics, type: com.warehouse.wms.inventory-storage.reservation.ReservationExpired }
+    business:
+      capability: inventory.reservation
+      process: reservation-revocation
+      useCase: RevokeReservation
+      triggers:
+        - { kind: api, via: rest, ref: revokeReservation, actor: human:inventory-operator }
+        - { kind: api, via: mcp, ref: revoke_reservation, actor: agent:mcp-client }
+        - { kind: api, via: a2a, ref: revoke_reservation, actor: agent:a2a-client }
+      purpose: "Analytics record that a timed-out ACTIVE reservation was lazily expired and its quantity returned to usable stock."
+      criticality: best-effort
+      onFailure: outbox-retry
+  # --- ConfirmPick
+  - id: confirm-pick-publish-reservation-expired-analytics
+    technology: event.publish
+    operation:
+      asset: inventory-storage/asyncapi
+      id: consumeInventoryStorageAnalytics
+      effect: write
+      event: { channel: warehouse.inventory.analytics, type: com.warehouse.wms.inventory-storage.reservation.ReservationExpired }
+    business:
+      capability: inventory.reservation
+      process: pick-confirmation
+      useCase: ConfirmPick
+      triggers:
+        - { kind: api, via: rest, ref: confirmPick, actor: human:inventory-operator }
+        - { kind: event, ref: com.warehouse.wes.fulfillment-execution.task.TaskCompleted, actor: system }
+      purpose: "Analytics record that a timed-out ACTIVE reservation was lazily expired and its quantity returned to usable stock."
+      criticality: best-effort
+      onFailure: outbox-retry
+  # --- ConfirmPicksForOrder
+  - id: confirm-picks-for-order-publish-reservation-expired-analytics
+    technology: event.publish
+    operation:
+      asset: inventory-storage/asyncapi
+      id: consumeInventoryStorageAnalytics
+      effect: write
+      event: { channel: warehouse.inventory.analytics, type: com.warehouse.wms.inventory-storage.reservation.ReservationExpired }
+    business:
+      capability: inventory.reservation
+      process: pick-confirmation
+      useCase: ConfirmPicksForOrder
+      triggers:
+        - { kind: event, ref: com.warehouse.wes.fulfillment-execution.task.TaskCompleted, actor: system }
+      purpose: "Analytics record that a timed-out ACTIVE reservation was lazily expired and its quantity returned to usable stock."
+      criticality: best-effort
+      onFailure: outbox-retry
+  # --- GetReservationsByDemandRef
+  - id: get-reservations-by-demand-ref-publish-reservation-expired-analytics
+    technology: event.publish
+    operation:
+      asset: inventory-storage/asyncapi
+      id: consumeInventoryStorageAnalytics
+      effect: write
+      event: { channel: warehouse.inventory.analytics, type: com.warehouse.wms.inventory-storage.reservation.ReservationExpired }
+    business:
+      capability: inventory.reservation
+      process: reservation-lookup
+      useCase: GetReservationsByDemandRef
+      triggers:
+        - { kind: api, via: rest, ref: getReservationsByDemandRef, actor: human:inventory-operator }
+      purpose: "Analytics record that a timed-out ACTIVE reservation was lazily expired and its quantity returned to usable stock."
+      criticality: best-effort
+      onFailure: outbox-retry
+  # --- ReleaseTransferAllocation
+  - id: release-transfer-allocation-publish-reservation-expired-analytics
+    technology: event.publish
+    operation:
+      asset: inventory-storage/asyncapi
+      id: consumeInventoryStorageAnalytics
+      effect: write
+      event: { channel: warehouse.inventory.analytics, type: com.warehouse.wms.inventory-storage.reservation.ReservationExpired }
+    business:
+      capability: inventory.transfer-allocation
+      process: transfer-allocation-release
+      useCase: ReleaseTransferAllocation
+      triggers:
+        - { kind: event, ref: com.warehouse.wes.network-inventory-planning.transfer.TransferAllocationReleaseRequested, actor: system }
+      purpose: "Analytics record that a timed-out ACTIVE reservation was lazily expired and its quantity returned to usable stock."
+      criticality: best-effort
+      onFailure: outbox-retry
+  # --- RevokeReservation
+  - id: revoke-reservation-publish-reservation-revoked-analytics
+    technology: event.publish
+    operation:
+      asset: inventory-storage/asyncapi
+      id: consumeInventoryStorageAnalytics
+      effect: write
+      event: { channel: warehouse.inventory.analytics, type: com.warehouse.wms.inventory-storage.reservation.ReservationRevoked }
+    business:
+      capability: inventory.reservation
+      process: reservation-revocation
+      useCase: RevokeReservation
+      triggers:
+        - { kind: api, via: rest, ref: revokeReservation, actor: human:inventory-operator }
+        - { kind: api, via: mcp, ref: revoke_reservation, actor: agent:mcp-client }
+        - { kind: api, via: a2a, ref: revoke_reservation, actor: agent:a2a-client }
+      purpose: "Analytics copy of ReservationRevoked for the Inventory Flow & Accuracy read model and the data platform."
+      criticality: best-effort
+      onFailure: outbox-retry
+  # --- RunCycleCount
+  - id: run-cycle-count-publish-cycle-count-completed-analytics
+    technology: event.publish
+    operation:
+      asset: inventory-storage/asyncapi
+      id: consumeInventoryStorageAnalytics
+      effect: write
+      event: { channel: warehouse.inventory.analytics, type: com.warehouse.wms.inventory-storage.bin.CycleCountCompleted }
+    business:
+      capability: inventory.cycle-count
+      process: cycle-count
+      useCase: RunCycleCount
+      triggers:
+        - { kind: api, via: rest, ref: runCycleCount, actor: human:inventory-controller }
+      purpose: "Analytics copy of CycleCountCompleted for the Inventory Flow & Accuracy read model and the data platform."
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: run-cycle-count-publish-discrepancy-detected-analytics
+    technology: event.publish
+    operation:
+      asset: inventory-storage/asyncapi
+      id: consumeInventoryStorageAnalytics
+      effect: write
+      event: { channel: warehouse.inventory.analytics, type: com.warehouse.wms.inventory-storage.bin.DiscrepancyDetected }
+    business:
+      capability: inventory.cycle-count
+      process: cycle-count
+      useCase: RunCycleCount
+      triggers:
+        - { kind: api, via: rest, ref: runCycleCount, actor: human:inventory-controller }
+      purpose: "Analytics copy of DiscrepancyDetected for the Inventory Flow & Accuracy read model and the data platform."
+      criticality: best-effort
+      onFailure: outbox-retry
+
+  # --- outbound REST to facility-layout (LOCATION_LOOKUP_MODE=http only)
+  - id: stow-stock-call-facility-layout-get-location-classification
+    technology: rest
+    operation:
+      asset: facility-layout/openapi
+      id: getLocationClassification
+      effect: read
+      rest: { method: GET, path: "/locations/{locationCode}/classification" }
+    business:
+      capability: inventory.chaotic-stow
+      process: stow
+      useCase: StowStock
+      triggers:
+        - { kind: api, via: rest, ref: stowStock, actor: human:inventory-operator }
+      purpose: "Read the hazmat and temperature-class attributes of the destination bin before a stow, for a classified SKU (ADR 0009)."
+      criticality: degradable
+      onFailure: fail-open-for-unclassified-sku-else-stow-refused
+  - id: stow-container-call-facility-layout-get-location-classification
+    technology: rest
+    operation:
+      asset: facility-layout/openapi
+      id: getLocationClassification
+      effect: read
+      rest: { method: GET, path: "/locations/{locationCode}/classification" }
+    business:
+      capability: inventory.container
+      process: container-stow
+      useCase: StowContainer
+      triggers:
+        - { kind: api, via: rest, ref: stowContainer, actor: human:inventory-operator }
+      purpose: "Read the hazmat and temperature-class attributes of the destination bin before a case stow, for a classified SKU (ADR 0009)."
+      criticality: degradable
+      onFailure: fail-open-for-unclassified-sku-else-stow-refused
+  - id: break-case-call-facility-layout-get-location-classification
+    technology: rest
+    operation:
+      asset: facility-layout/openapi
+      id: getLocationClassification
+      effect: read
+      rest: { method: GET, path: "/locations/{locationCode}/classification" }
+    business:
+      capability: inventory.container
+      process: case-break
+      useCase: BreakCase
+      triggers:
+        - { kind: api, via: rest, ref: breakCase, actor: human:inventory-operator }
+      purpose: "Read the hazmat and temperature-class attributes of the destination bin before a case break into a loose bin, for a classified SKU (ADR 0009)."
+      criticality: degradable
+      onFailure: fail-open-for-unclassified-sku-else-stow-refused
+  - id: fill-tote-call-facility-layout-get-location-classification
+    technology: rest
+    operation:
+      asset: facility-layout/openapi
+      id: getLocationClassification
+      effect: read
+      rest: { method: GET, path: "/locations/{locationCode}/classification" }
+    business:
+      capability: inventory.tote
+      process: tote-fill
+      useCase: FillTote
+      triggers:
+        - { kind: api, via: rest, ref: fillTote, actor: human:inventory-operator }
+      purpose: "Read the hazmat and temperature-class attributes of the destination bin before a tote fill, for a classified SKU (ADR 0009)."
+      criticality: degradable
+      onFailure: fail-open-for-unclassified-sku-else-stow-refused
+  - id: stow-tote-call-facility-layout-get-location-classification
+    technology: rest
+    operation:
+      asset: facility-layout/openapi
+      id: getLocationClassification
+      effect: read
+      rest: { method: GET, path: "/locations/{locationCode}/classification" }
+    business:
+      capability: inventory.tote
+      process: tote-stow
+      useCase: StowTote
+      triggers:
+        - { kind: api, via: rest, ref: stowTote, actor: human:inventory-operator }
+      purpose: "Read the hazmat and temperature-class attributes of the destination bin before a tote stow, for a classified SKU (ADR 0009)."
+      criticality: degradable
+      onFailure: fail-open-for-unclassified-sku-else-stow-refused
+
+subscriptions:
+  - id: consume-product-master-product-events
+    operation:
+      asset: product-master/asyncapi    # pinned: internal/adapters/inbound/kafka/testdata/product-master.asyncapi.yaml
+      id: receiveProductEvents
+      consumerOperation: applyProductMasterClassification   # this repo's apis/asyncapi.yaml
+      event:
+        channel: warehouse.product-master.events
+        types:
+          - com.warehouse.wms.product-master.product.ProductClassified
+          - com.warehouse.wms.product-master.product.ProductPackLevelDeclared
+          - com.warehouse.wms.product-master.product.ProductPackLevelRetired
+    business:
+      capability: inventory.product-classification
+      process: product-classification-sync
+      useCases: [ApplyProductClassification, ApplyPackLevel]
+      purpose: Keep the local copy of SKU classifications (hazmat, temperature class) and the local packaging view of pack levels that stow rules and containers depend on (ADR 0034, ADR 0046).
+  - id: consume-facility-layout-facility-events
+    operation:
+      asset: facility-layout/asyncapi    # pinned: internal/adapters/outbound/facilitycache/testdata/facility-layout.asyncapi.yaml
+      id: onFacilityEvent
+      consumerOperation: applyFacilityCache   # this repo's apis/asyncapi.yaml
+      event:
+        channel: warehouse.facility.events
+        types:
+          - com.warehouse.wms.facility-layout.zone.ZoneRegistered
+          - com.warehouse.wms.facility-layout.locationslot.LocationSlotRegistered
+          - com.warehouse.wms.facility-layout.locationslot.LocationSlotDecommissioned
+          - com.warehouse.wms.facility-layout.locationslot.LocationSlotHandlingUnitDeclared
+    business:
+      capability: inventory.facility-classification
+      process: facility-classification-sync
+      projection: LocationClassificationLookup   # pure in-memory read model (facility cache), rebuilt from the full topic on every start; no use case
+      purpose: Keep the in-memory cache of zone classification, slot existence and bin handling unit that stow legality is checked against (ADR 0013, ADR 0047).
+  - id: consume-slotting-optimization-slot-plan-events
+    operation:
+      asset: slotting-optimization/asyncapi    # pinned: internal/adapters/inbound/kafka/testdata/slotting-optimization.asyncapi.yaml
+      id: receiveSlotPlanEvents
+      consumerOperation: applySlotPlanApproved   # this repo's apis/asyncapi.yaml
+      event:
+        channel: warehouse.slotting-optimization.events
+        types:
+          - com.warehouse.wms.slotting-optimization.slotplan.SlotPlanApproved
+    business:
+      capability: inventory.forward-pick-face
+      process: slot-plan-application
+      useCases: [ApplySlotPlan]
+      purpose: Replace a site's forward pick-face map with the approved slot plan, the map ReserveStock draws a SKU's pick face from first (ADR 0050).
+  - id: consume-fulfillment-execution-task-completed
+    operation:
+      asset: fulfillment-execution/asyncapi    # pinned: internal/adapters/inbound/kafka/testdata/fulfillment-execution.asyncapi.yaml
+      id: consumeFulfillmentIntegrationEvents
+      consumerOperation: confirmPicksFromTaskCompleted   # this repo's apis/asyncapi.yaml
+      event:
+        channel: warehouse.fulfillment.events
+        types:
+          - com.warehouse.wes.fulfillment-execution.task.TaskCompleted
+    business:
+      capability: inventory.reservation
+      process: pick-confirmation
+      useCases: [ConfirmPicksForOrder, ApplyRelocationTask, ApplyReplenishTask]
+      purpose: Confirm the picked line's reservation on a completed PICK task, and apply a completed RELOCATE or REPLENISH task as an intra-site stock move (ADR 0035, 0036, 0039, 0041).
+  - id: consume-inbound-receiving-receipt-events
+    operation:
+      asset: inbound-receiving/asyncapi    # pinned: internal/adapters/inbound/kafka/testdata/inbound-receiving.asyncapi.yaml
+      id: receiveInboundReceivingEvents
+      consumerOperation: bookInboundReceiptLine   # this repo's apis/asyncapi.yaml
+      event:
+        channel: warehouse.inbound-receiving.events
+        types:
+          - com.warehouse.wms.inbound-receiving.receipt.ReceiptLineReceived
+          - com.warehouse.wms.inbound-receiving.receipt.ReceiptCartonReceived
+    business:
+      capability: inventory.stock-receipt
+      process: stock-receipt
+      useCases: [BookInboundReceiptLine, LinkReceiptCarton]
+      purpose: Book a received Good line as staged stock and a Damaged line as held stock, and create or link the container of a received carton (ADR 0037, 0045, 0052).
+  - id: consume-returns-processing-return-line-staged
+    operation:
+      asset: returns-processing/asyncapi    # pinned: internal/adapters/inbound/kafka/testdata/returns-processing.asyncapi.yaml
+      id: receiveReturnsProcessingEvents
+      consumerOperation: bookReturnLine   # this repo's apis/asyncapi.yaml
+      event:
+        channel: warehouse.returns-processing.events
+        types:
+          - com.warehouse.wms.returns-processing.disposition.ReturnLineStaged
+    business:
+      capability: inventory.stock-receipt
+      process: return-restock
+      useCases: [BookReturnLine]
+      purpose: Book a restocked return line as staged stock through the same receipt seam as an inbound line (ADR 0044).
+  - id: consume-network-inventory-planning-transfer-allocation-requested
+    operation:
+      asset: network-inventory-planning/asyncapi    # pinned: internal/adapters/inbound/kafka/testdata/network-inventory-planning.asyncapi.yaml
+      id: sendTransferAllocationRequested
+      consumerOperation: applyTransferCommands   # this repo's apis/asyncapi.yaml
+      event:
+        channel: warehouse.network-inventory-planning.events
+        types:
+          - com.warehouse.wes.network-inventory-planning.transfer.TransferAllocationRequested
+    business:
+      capability: inventory.transfer-allocation
+      process: transfer-allocation
+      useCases: [AllocateTransferStock]
+      purpose: Hold origin-site stock for a network transfer line and reply allocated or rejected through the outbox (ADR 0030).
+  - id: consume-network-inventory-planning-transfer-allocation-release-requested
+    operation:
+      asset: network-inventory-planning/asyncapi    # pinned: internal/adapters/inbound/kafka/testdata/network-inventory-planning.asyncapi.yaml
+      id: sendTransferAllocationReleaseRequested
+      consumerOperation: applyTransferCommands   # this repo's apis/asyncapi.yaml
+      event:
+        channel: warehouse.network-inventory-planning.events
+        types:
+          - com.warehouse.wes.network-inventory-planning.transfer.TransferAllocationReleaseRequested
+    business:
+      capability: inventory.transfer-allocation
+      process: transfer-allocation-release
+      useCases: [ReleaseTransferAllocation]
+      purpose: Resolve the origin hold of a transfer cancelled after allocation and reply released (ADR 0050).
+

@@ -1,0 +1,52 @@
+# inventory-storage 2.0.7 (v2.0.7, 89deb13) - System Assets & Interaction Standard v0.4
+apiVersion: warehouse/system-assets/v1
+application: application.yaml
+release:
+  version: 2.0.7
+  tag: v2.0.7
+  commit: 89deb138423e34fc1dbf8594f84def0460d41870
+  chart: oci://ghcr.io/iqvo/inventory-storage:2.0.7
+  images:
+  - ghcr.io/iqvo/warehouse-infra/inventory-storage:89deb13-arm64
+  drift:
+  - MCP initialize serverInfo inventory-storage-mcp@'1.0.0' != release 2.0.7 (MC-5)
+  - MCP server negotiates 2025-11-25, fleet target is 2026-07-28
+  - served A2A Agent Card version '89deb13-arm64' != release 2.0.7 (SERVICE_VERSION is rendered from the
+    image tag)
+  - cluster runs chart 'inventory-storage-0.1.0', not the released chart inventory-storage-2.0.7
+assets:
+- id: inventory-storage/openapi
+  kind: openapi
+  path: openapi/openapi.yaml
+  spec:
+    name: openapi
+    version: 3.0.3
+  version: 1.0.0
+  exposure: kong
+- id: inventory-storage/asyncapi
+  kind: asyncapi
+  path: asyncapi/asyncapi.yaml
+  spec:
+    name: asyncapi
+    version: 2.6.0
+  version: 1.0.0
+  exposure: kafka
+- id: inventory-storage/mcp
+  kind: mcp
+  documents:
+    serverCard: mcp/server-card.json
+    primitives: mcp/primitives.json
+  spec:
+    name: mcp
+    version: '2025-11-25'
+    serverCard: sep-2127
+  version: 2.0.7
+  exposure: agent-router
+- id: inventory-storage/a2a
+  kind: a2a
+  path: a2a/agent-card.json
+  spec:
+    name: a2a
+    version: 1.0.0
+  version: 2.0.7
+  exposure: agent-router
