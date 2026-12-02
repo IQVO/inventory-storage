@@ -221,6 +221,11 @@ func TestNewException_Validation(t *testing.T) {
 	if _, err := transfer.NewException("tr", "tl", rSite(t, "SITE-D"), rSKU(t, "SKU-1"), shared.Quantity(-1), transfer.ExceptionUnknownTransfer, "d", receiptAt); !errors.Is(err, shared.ErrNegativeQuantity) {
 		t.Fatalf("negative quantity err = %v", err)
 	}
+	// A scan that received nothing (0) is a valid exception: the whole line
+	// went to quarantine. Only a negative quantity is refused.
+	if exc, err := transfer.NewException("tr", "tl", rSite(t, "SITE-D"), rSKU(t, "SKU-1"), rQty(t, 0), transfer.ExceptionUnknownTransfer, "d", receiptAt); err != nil || exc.ReceivedQuantity() != 0 {
+		t.Fatalf("zero received quantity: exception = %+v, err = %v; want accepted with 0", exc, err)
+	}
 	if _, err := transfer.NewException("tr", "tl", "", rSKU(t, "SKU-1"), rQty(t, 5), transfer.ExceptionUnknownTransfer, "d", receiptAt); err == nil {
 		t.Fatal("empty site must be rejected")
 	}

@@ -20,6 +20,18 @@ func TestNewPackLevelNormalisesGTINs(t *testing.T) {
 	}
 }
 
+// A pack of one unit and a first version are the smallest valid values; only
+// zero (or less) is refused.
+func TestNewPackLevel_AcceptsOneUnitPerPackAndFirstVersion(t *testing.T) {
+	p, err := packaging.NewPackLevel("SKU-1", "CASE", "24006381333935", "", 1, from, 1)
+	if err != nil {
+		t.Fatalf("NewPackLevel(1 unit, version 1): %v", err)
+	}
+	if p.UnitsPerPack != 1 || p.Version != 1 {
+		t.Fatalf("units per pack = %d, version = %d, want 1 / 1", p.UnitsPerPack, p.Version)
+	}
+}
+
 func TestNewPackLevelRejectsBadInput(t *testing.T) {
 	bad := []struct {
 		name                    string
