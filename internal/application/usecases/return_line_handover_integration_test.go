@@ -52,7 +52,13 @@ func publishReturnEvent(t *testing.T, brokers []string, topic, id, eventType str
 		"dataschema":      "urn:warehouse:returns-processing:events:ReturnLineStaged:v1",
 		"data":            json.RawMessage(payload),
 	})
-	w := kafkago.Writer{Addr: kafkago.TCP(brokers...), Topic: topic, Balancer: &kafkago.Hash{}, BatchTimeout: 50 * time.Millisecond}
+	// RequireOne: the helper's "published" must mean the broker STORED the
+	// message. kafka-go's default is RequireNone (fire-and-forget): the
+	// broker's answer is never read, so a produce it rejected still returns
+	// nil and the consumer below waits for a message that never existed
+	// (weekly CI 2026-11-30: "consumer did not settle: good rows=0 lag=0").
+	w := kafkago.Writer{Addr: kafkago.TCP(brokers...), Topic: topic, Balancer: &kafkago.Hash{}, BatchTimeout: 50 * time.Millisecond,
+		RequiredAcks: kafkago.RequireOne}
 	defer func() { _ = w.Close() }()
 	msg := kafkago.Message{
 		Key:     []byte("disp-itest"),

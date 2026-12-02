@@ -55,7 +55,10 @@ func publishProductMasterClassified(t *testing.T, brokers []string, topic, id, s
 		"dataschema":      "urn:warehouse:product-master:events:ProductClassified:v1",
 		"data":            json.RawMessage(payload),
 	})
-	w := kafkago.Writer{Addr: kafkago.TCP(brokers...), Topic: topic, Balancer: &kafkago.Hash{}, BatchTimeout: 50 * time.Millisecond}
+	// RequireOne: a nil return must mean the broker STORED the message; the
+	// default (RequireNone, fire-and-forget) hides a rejected produce.
+	w := kafkago.Writer{Addr: kafkago.TCP(brokers...), Topic: topic, Balancer: &kafkago.Hash{}, BatchTimeout: 50 * time.Millisecond,
+		RequiredAcks: kafkago.RequireOne}
 	defer func() { _ = w.Close() }()
 	msg := kafkago.Message{
 		Key:     []byte(sku),
