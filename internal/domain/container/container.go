@@ -135,15 +135,20 @@ func Register(s RegisterSpec) (*Container, error) {
 	}, nil
 }
 
+// validateProvenance checks the receipt context Register requires. An if
+// chain, not a switch: Go's cover profile has no block for a `case` line, so
+// the limits below would be unattributable.
 func validateProvenance(s RegisterSpec) error {
-	switch {
-	case s.ReceiptID == "":
+	if s.ReceiptID == "" {
 		return fmt.Errorf("%w: receipt id is required", ErrInvalidContainer)
-	case s.LineNo < 1:
+	}
+	if s.LineNo < 1 {
 		return fmt.Errorf("%w: line no must be at least 1", ErrInvalidContainer)
-	case len(s.Lot) > maxLotLen:
+	}
+	if len(s.Lot) > maxLotLen {
 		return fmt.Errorf("%w: lot is longer than %d", ErrInvalidContainer, maxLotLen)
-	case len(s.Expiry) > maxExpiryLen:
+	}
+	if len(s.Expiry) > maxExpiryLen {
 		return fmt.Errorf("%w: expiry is longer than %d", ErrInvalidContainer, maxExpiryLen)
 	}
 	return nil

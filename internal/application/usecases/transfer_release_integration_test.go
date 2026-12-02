@@ -57,11 +57,14 @@ func publishTransferReleaseCommand(t *testing.T, topic string, brokers []string,
 		"data":            json.RawMessage(payload),
 	})
 
+	// RequireOne: a nil return must mean the broker STORED the message; the
+	// default (RequireNone, fire-and-forget) hides a rejected produce.
 	w := kafkago.Writer{
 		Addr:         kafkago.TCP(brokers...),
 		Topic:        topic,
 		Balancer:     &kafkago.Hash{},
 		BatchTimeout: 50 * time.Millisecond,
+		RequiredAcks: kafkago.RequireOne,
 	}
 	defer func() { _ = w.Close() }()
 	msg := kafkago.Message{

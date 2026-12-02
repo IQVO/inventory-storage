@@ -48,7 +48,10 @@ func publishReceiptEvent(t *testing.T, brokers []string, topic, id, eventType st
 		"dataschema":      "urn:warehouse:inbound-receiving:events:ReceiptLineReceived:v1",
 		"data":            json.RawMessage(payload),
 	})
-	w := kafkago.Writer{Addr: kafkago.TCP(brokers...), Topic: topic, Balancer: &kafkago.Hash{}, BatchTimeout: 50 * time.Millisecond}
+	// RequireOne: a nil return must mean the broker STORED the message; the
+	// default (RequireNone, fire-and-forget) hides a rejected produce.
+	w := kafkago.Writer{Addr: kafkago.TCP(brokers...), Topic: topic, Balancer: &kafkago.Hash{}, BatchTimeout: 50 * time.Millisecond,
+		RequiredAcks: kafkago.RequireOne}
 	defer func() { _ = w.Close() }()
 	msg := kafkago.Message{
 		Key:     []byte("ASN-1001"),
