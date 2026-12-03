@@ -169,7 +169,10 @@ func cpClaims(t *testing.T, env *transferTestEnv, eventID string) int {
 // metadata propagates).
 func cpPublish(t *testing.T, env *transferTestEnv, key string, value []byte) {
 	t.Helper()
-	w := kafkago.Writer{Addr: kafkago.TCP(env.brokers...), Topic: env.topic, Balancer: &kafkago.Hash{}, BatchTimeout: 50 * time.Millisecond}
+	// RequireOne: a nil return must mean the broker STORED the message; the
+	// default (RequireNone, fire-and-forget) hides a rejected produce.
+	w := kafkago.Writer{Addr: kafkago.TCP(env.brokers...), Topic: env.topic, Balancer: &kafkago.Hash{}, BatchTimeout: 50 * time.Millisecond,
+		RequiredAcks: kafkago.RequireOne}
 	defer func() { _ = w.Close() }()
 	msg := kafkago.Message{
 		Key: []byte(key), Value: value,

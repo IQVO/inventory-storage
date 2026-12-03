@@ -15,8 +15,11 @@ type PageAfter struct {
 // Admits reports whether a reservation with the given createdAt and id sorts
 // strictly after p, i.e. belongs to a page that follows it.
 func (p PageAfter) Admits(createdAt time.Time, id string) bool {
-	if c := createdAt.Compare(p.CreatedAt); c != 0 {
-		return c > 0
+	if createdAt.After(p.CreatedAt) {
+		return true
+	}
+	if createdAt.Before(p.CreatedAt) {
+		return false
 	}
 	return id > p.ID
 }
