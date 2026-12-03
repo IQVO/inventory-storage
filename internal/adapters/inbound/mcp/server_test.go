@@ -119,7 +119,7 @@ func TestServer_ToolsListAndCall(t *testing.T) {
 	if res.IsError {
 		t.Fatalf("tool returned error: %+v", res.Content)
 	}
-	usable, ok := res.StructuredContent.(map[string]any)["usable"]
+	usable, ok := plainJSON(res.StructuredContent.(map[string]any))["usable"]
 	if !ok {
 		t.Fatalf("no usable in structured content: %+v", res.StructuredContent)
 	}
@@ -183,7 +183,7 @@ func TestServer_RevokeReservationSucceeds(t *testing.T) {
 	if res.IsError {
 		t.Fatalf("revoke_reservation returned error: %+v", res.Content)
 	}
-	revoked, ok := res.StructuredContent.(map[string]any)["revoked"]
+	revoked, ok := plainJSON(res.StructuredContent.(map[string]any))["revoked"]
 	if !ok || revoked != true {
 		t.Fatalf("expected revoked=true, got %+v", res.StructuredContent)
 	}
