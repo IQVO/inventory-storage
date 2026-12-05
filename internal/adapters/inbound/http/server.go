@@ -98,6 +98,11 @@ const DefaultServiceName = "inventory-storage"
 // (comma-separated) for other environments.
 const defaultCORSAllowedOrigins = "http://localhost:5173,http://localhost:5182"
 
+// healthzPath is the kubelet's liveness probe path. The routers below exclude
+// it from otelchi spans and the otelchimetric RED histogram: probes fire every
+// few seconds per pod and would otherwise dominate traces and dashboards.
+const healthzPath = "/healthz"
+
 // NewRouter builds the chi router for every endpoint in CLAUDE.md's REST API.
 // A nil logger defaults to slog.Default(); an empty serviceName defaults to
 // DefaultServiceName.
@@ -133,10 +138,24 @@ func NewRouter(s *Server, logger *slog.Logger, serviceName string, opts ...Route
 	// Idempotency-Key reservation) or Postgres text parameter sees it.
 	r.Use(rejectNUL)
 	r.Use(middleware.RequestID)
-	r.Use(otelchi.Middleware(serviceName, otelchi.WithChiRoutes(r)))
+	// Probe endpoints (/healthz) fire every few seconds per pod; excluding them
+	// from otelchi spans and the otelchimetric RED histogram keeps dashboards and
+	// traces free of health-check noise.
+	r.Use(otelchi.Middleware(serviceName, otelchi.WithChiRoutes(r),
+		otelchi.WithFilter(func(r *http.Request) bool { return r.URL.Path != healthzPath })))
 	// Emits http.server.request.duration (seconds) per OTel HTTP semantic
 	// conventions; no hand-rolled histogram needed.
-	r.Use(otelchimetric.NewServerRequestDuration(metricCfg))
+	requestDuration := otelchimetric.NewServerRequestDuration(metricCfg)
+	r.Use(func(next http.Handler) http.Handler {
+		instrumented := requestDuration(next)
+		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			if req.URL.Path == healthzPath {
+				next.ServeHTTP(w, req)
+				return
+			}
+			instrumented.ServeHTTP(w, req)
+		})
+	})
 	r.Use(RequestLogger(logger))
 	r.Use(middleware.Recoverer)
 	// Allows browser SPAs on a different origin (e.g. the warehouse-console
