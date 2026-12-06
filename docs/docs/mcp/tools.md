@@ -35,14 +35,21 @@ a single replica. Requests are traced by otelchi and timed by
 
 ## Tools
 
-| Tool | Annotation | Input (all `string`) | Output | Use case |
-| --- | --- | --- | --- | --- |
-| `check_availability` | read-only | `sku` — the stock-keeping unit to check usable availability for | `{sku, usable}` | `GetUsable` |
-| `get_bin_occupancy` | read-only | `binId` — the coded bin/location slot to inspect | `{binId, unitCount, onHand, reserved, usable, lines[]}`; each line `{stockUnitId, sku, onHand, reserved, usable, state}` | `StockRepo.FindByBin` (read model) |
-| `get_relocation` | read-only | `relocationId` — the id of an applied intra-site relocation | `{relocationId, siteCode, sku, fromBin, toBin, quantity, reason, sourceRef, destinationStockUnitId, legs[], occurredAt}`; each leg `{stockUnitId, quantity}` | `GetRelocation` ([ADR 0039](../adr/0039-intra-site-relocation-stockrelocated-cloudevents.md)) |
-| `list_held_stock` | read-only | `reason` (optional: `DAMAGED`, `QC_PENDING`, `SUSPECT`, `OTHER`), `sku` (optional), `olderThanHours` (optional integer) | `{items[]}`, oldest first; each item `{id, sku, quantity, reason, state, receiptId, asnNumber, lineNo, ownerRef, sscc, lpns[], heldAt, reworkCount}`; no write tool: a disposition is REST only | `ListHeldStock` ([ADR 0052](../adr/0052-held-stock-and-disposition.md)) |
-| `revoke_reservation` | **write**, destructive, not idempotent | `reservationId` — the reservation to revoke; its quantity returns to usable | `{reservationId, revoked: true}` | `RevokeReservation` (emits `ReservationRevoked`, counts `inventory.reservations{outcome=revoked}`) |
-| `get_inventory_flow_accuracy_report` | read-only; registered **only** when `REPORTS_BASE_URL` is set | `from` (RFC 3339, inclusive), `to` (RFC 3339, exclusive), `sku` (optional filter), `binId` (optional filter), `granularity` (optional; only `hour`, the default) | `{rows[]}` — same row shape as `GET /reports/flow-accuracy` | HTTP call to `cmd/inventory-reports` (10 s timeout) |
+| Tool | Annotation | Authority | Input (all `string`) | Output | Use case |
+| --- | --- | --- | --- | --- | --- |
+| `check_availability` | read-only | L1 | `sku` — the stock-keeping unit to check usable availability for | `{sku, usable}` | `GetUsable` |
+| `get_bin_occupancy` | read-only | L1 | `binId` — the coded bin/location slot to inspect | `{binId, unitCount, onHand, reserved, usable, lines[]}`; each line `{stockUnitId, sku, onHand, reserved, usable, state}` | `StockRepo.FindByBin` (read model) |
+| `get_relocation` | read-only | L1 | `relocationId` — the id of an applied intra-site relocation | `{relocationId, siteCode, sku, fromBin, toBin, quantity, reason, sourceRef, destinationStockUnitId, legs[], occurredAt}`; each leg `{stockUnitId, quantity}` | `GetRelocation` ([ADR 0039](../adr/0039-intra-site-relocation-stockrelocated-cloudevents.md)) |
+| `get_container` | read-only | L1 | `lpn` — the license plate of a sealed case (its SSCC, or an internal `LPN-<site>-<id>`) | `{lpn, sku, gtin, unitsPerPack, qtyEaches, ownerRef, siteId, binId, state, lot, expiry, stockUnitId, receiptId, lineNo}`; `state` is `SEALED`, `OPEN` or `EMPTY` | `GetContainer` ([ADR 0045](../adr/0045-container-lpn-sealed-cases-breakcase-owner-segregated-stock.md)) |
+| `list_held_stock` | read-only | L1 | `reason` (optional: `DAMAGED`, `QC_PENDING`, `SUSPECT`, `OTHER`), `sku` (optional), `olderThanHours` (optional integer) | `{items[]}`, oldest first; each item `{id, sku, quantity, reason, state, receiptId, asnNumber, lineNo, ownerRef, sscc, lpns[], heldAt, reworkCount}`; no write tool: a disposition is REST only | `ListHeldStock` ([ADR 0052](../adr/0052-held-stock-and-disposition.md)) |
+| `revoke_reservation` | **write**, destructive, not idempotent | **L3** | `reservationId` — the reservation to revoke; its quantity returns to usable | `{reservationId, revoked: true}` | `RevokeReservation` (emits `ReservationRevoked`, counts `inventory.reservations{outcome=revoked}`) |
+| `get_inventory_flow_accuracy_report` | read-only; registered **only** when `REPORTS_BASE_URL` is set | L1 | `from` (RFC 3339, inclusive), `to` (RFC 3339, exclusive), `sku` (optional filter), `binId` (optional filter), `granularity` (optional; only `hour`, the default) | `{rows[]}` — same row shape as `GET /reports/flow-accuracy` | HTTP call to `cmd/inventory-reports` (10 s timeout) |
+
+Every tool declares its agent authority level in `tools/list` `_meta` under
+`com.warehouse/authority` ([ADR 0055](../adr/0055-agent-authority-levels.md)): L1 reads facts, L3 changes
+state (the caller holds a human confirmation first). No tool is L2 or L4.
+`TestEveryAgentToolDeclaresAuthority` and the `authority` column of
+`testdata/tool_registry.golden` pin the table above.
 
 Errors come back as a tool result with `isError: true` and the use-case error
 text (for example `reservation not found`), not as a JSON-RPC error. An empty

@@ -130,12 +130,14 @@ func (d Deps) registerTools(server *mcp.Server) {
 		Name:        "check_availability",
 		Description: "Return the usable quantity for a SKU: on-hand across all its bins minus active reservations and held/unlocated stock. Usable, not total, is what constrains a release.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: readOnly},
+		Meta:        authorityMeta(authorityL1),
 	}, d.checkAvailability)
 
 	addTool(server, &mcp.Tool{
 		Name:        "get_bin_occupancy",
 		Description: "Return what a single bin holds: its total on-hand, reserved, and usable quantities, plus a per-StockUnit breakdown (SKU, quantities, state).",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: readOnly},
+		Meta:        authorityMeta(authorityL1),
 	}, d.getBinOccupancy)
 
 	// Read-only relocation lookup (ADR 0039).
@@ -157,6 +159,7 @@ func (d Deps) registerTools(server *mcp.Server) {
 		Name:        "revoke_reservation",
 		Description: "Revoke a reservation, returning its bound quantity to usable inventory so a failed physical delivery never strands an order. Rejected if the reservation is not found or already revoked.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: false, DestructiveHint: &destructive, IdempotentHint: notIdempotent},
+		Meta:        authorityMeta(authorityL3),
 	}, d.revokeReservation)
 
 	// Curated read-only analytics report tool, registered only when a reports

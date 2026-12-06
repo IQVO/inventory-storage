@@ -181,9 +181,12 @@ Jaeger and Grafana alongside HTTP.
 
 ### Status in this repository
 
-`inventory-storage-mcp` exposes 4 tools (`check_availability`,
-`get_bin_occupancy`, `get_relocation` (ADR 0039), `revoke_reservation`) plus
-`get_inventory_flow_accuracy_report` when `REPORTS_BASE_URL` is set, one
+`inventory-storage-mcp` exposes 6 tools (`check_availability`,
+`get_bin_occupancy`, `get_container` (ADR 0045), `get_relocation` (ADR 0039),
+`list_held_stock` (ADR 0052), `revoke_reservation`) plus
+`get_inventory_flow_accuracy_report` when `REPORTS_BASE_URL` is set; each
+declares an agent authority level in `_meta` `com.warehouse/authority` (L1 for
+every read, L3 for `revoke_reservation`, ADR 0055), one
 resource template (`inventory://{sku}/usable`) and one prompt
 (`triage_low_stock`). Each tool call gets an OTel span (`mcp.tool <name>`).
 The transport-level requirement of §10.1 is met end to end by
