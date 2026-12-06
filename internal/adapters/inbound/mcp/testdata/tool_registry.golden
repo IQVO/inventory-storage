@@ -1,6 +1,6 @@
-check_availability	true	false
-get_bin_occupancy	true	false
-get_container	true	false
-get_relocation	true	false
-list_held_stock	true	false
-revoke_reservation	false	true
+check_availability	true	false	L1
+get_bin_occupancy	true	false	L1
+get_container	true	false	L1
+get_relocation	true	false	L1
+list_held_stock	true	false	L1
+revoke_reservation	false	true	L3

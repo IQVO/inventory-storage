@@ -84,7 +84,7 @@ func Card(cfg Config) *a2a.AgentCard {
 				ID:          skillCheckAvailability,
 				Name:        "Usable availability of a SKU",
 				Description: "Read the usable quantity of one SKU: on-hand across all its bins minus active reservations and held or unlocated stock, counted for fleet-owned stock. Usable, not total on-hand, is what constrains a release. Changes nothing. Unknown SKUs answer 0.",
-				Tags:        []string{"inventory", "availability", "read"},
+				Tags:        []string{"inventory", "availability", "read", "authority:L1"},
 				InputModes:  []string{contentTypeJSON},
 				Examples: []string{
 					`{"skill":"check_availability","arguments":{"sku":"SKU-1"}}`,
@@ -94,7 +94,7 @@ func Card(cfg Config) *a2a.AgentCard {
 				ID:          skillRevokeReservation,
 				Name:        "Revoke a reservation",
 				Description: "Revokes an active reservation, returning its bound quantity to usable inventory so a failed physical delivery never strands an order, and publishes ReservationRevoked (plus the bin stock-level facts) through the transactional outbox. Rejected as a problem answer, with nothing written, when the reservation is unknown or already resolved (revoked, confirmed or expired). NOT idempotent: a second call on the same reservation is a 409, so a caller may treat that as already done.",
-				Tags:        []string{"inventory", "reservation", "write"},
+				Tags:        []string{"inventory", "reservation", "write", "authority:L3"},
 				InputModes:  []string{contentTypeJSON},
 				Examples: []string{
 					`{"skill":"revoke_reservation","arguments":{"reservationId":"res-123"}}`,

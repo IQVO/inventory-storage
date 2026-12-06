@@ -149,7 +149,9 @@ func TestEval_ParametersAreDescribed(t *testing.T) {
 }
 
 // TestEval_ToolRegistryMatchesGolden pins the exact advertised surface
-// (names + write-intent annotations) to testdata/tool_registry.golden. Any
+// (names + write-intent annotations + AS-1 authority level, ADR 0055; TSV
+// columns name, readOnly, destructive, authority) to
+// testdata/tool_registry.golden. Any
 // addition, removal, or annotation change must be a conscious golden-file
 // update reviewed against the charter's curation rules.
 func TestEval_ToolRegistryMatchesGolden(t *testing.T) {
@@ -163,7 +165,8 @@ func TestEval_ToolRegistryMatchesGolden(t *testing.T) {
 		if tool.Annotations != nil {
 			readOnly = tool.Annotations.ReadOnlyHint
 		}
-		got = append(got, fmt.Sprintf("%s\t%t\t%t", tool.Name, readOnly, destructive))
+		authority, _ := tool.Meta[authorityKey].(string)
+		got = append(got, fmt.Sprintf("%s\t%t\t%t\t%s", tool.Name, readOnly, destructive, authority))
 	}
 	sort.Strings(got)
 

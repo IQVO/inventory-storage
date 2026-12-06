@@ -68,5 +68,6 @@ func (d Deps) registerContainerTool(server *mcp.Server) {
 		Name:        "get_container",
 		Description: "Return one sealed-case container by its LPN: SKU, case GTIN, units per pack, quantity in eaches, owner, site, bin, state (SEALED, OPEN or EMPTY), lot, expiry and the receipt line it came from. Read-only.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
+		Meta:        authorityMeta(authorityL1),
 	}, d.getContainer)
 }
