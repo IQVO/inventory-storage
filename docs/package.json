@@ -76,6 +76,7 @@
     "terser@5": "^5.51.3",
     "ws@7": "^7.5.14",
     "ws@8": "^8.23.0",
-    "websocket-driver@0": "^0.8.1"
+    "websocket-driver@0": "^0.8.1",
+    "dompurify@3": "^3.5.0"
   }
 }
