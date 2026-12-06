@@ -23,6 +23,8 @@ never leaks domain structs across the wire; every response is a DTO.
 Every REST and MCP endpoint is unauthenticated (ADR-0015; an arch-test fitness test guards it). Layer map and package tree:
 `.claude/rules/architecture.md`.
 
+Agent authority: every MCP tool and A2A skill declares a level (`com.warehouse/authority` _meta / `authority:L<n>` skill tag; L1 read, L2 recommend, L3 write - ADR 0055).
+
 ## Commands
 
 ```sh
