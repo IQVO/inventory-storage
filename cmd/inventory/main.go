@@ -86,7 +86,7 @@ func run(ctx context.Context) error {
 
 	// Opt-in startup bin level resync (ADR 0056, BIN_LEVEL_RESYNC_ON_START):
 	// runs in the background; its stop runs before adapters.close (LIFO).
-	stopResync := startBinLevelResync(ctx, logger, binLevelResyncOnStart(logger), newResyncBinLevels(adapters.pool, system.Clock{}), advisoryLocker{dsn: cfg.directDatabaseURL, key: startupResyncLockKey})
+	stopResync := startBinLevelResync(ctx, logger, binLevelResyncOnStart(logger), newResyncBinLevels(adapters.pool, system.Clock{}), startupResyncLocker(cfg))
 	defer stopResync()
 
 	reservationMetrics, err := telemetry.NewReservationMetrics()

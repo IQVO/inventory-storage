@@ -105,6 +105,13 @@ type advisoryLocker struct {
 	key int64
 }
 
+// startupResyncLocker is the lock the startup run takes: on the direct
+// MIGRATIONS_DATABASE_URL only, never the DATABASE_URL fallback the migrator
+// uses, so with it unset TryLock returns errNoDirectDSN and the run is skipped.
+func startupResyncLocker(cfg config) advisoryLocker {
+	return advisoryLocker{dsn: cfg.directDatabaseURL, key: startupResyncLockKey}
+}
+
 func (l advisoryLocker) TryLock(ctx context.Context) (func(), bool, error) {
 	if strings.TrimSpace(l.dsn) == "" {
 		return nil, false, errNoDirectDSN

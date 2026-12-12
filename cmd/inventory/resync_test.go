@@ -198,6 +198,29 @@ func TestLoadConfig_StartupLockDSNIsOnlyTheDirectURL(t *testing.T) {
 	}
 }
 
+// The wired lock never falls back to DATABASE_URL: with MIGRATIONS_DATABASE_URL
+// unset it has no DSN and refuses to lock, so the run is skipped instead of
+// taking a session lock through PgBouncer.
+func TestStartupResyncLocker_WithoutTheDirectURLHasNoDSNAndRefusesToLock(t *testing.T) {
+	env := validEnv()
+	env["DATABASE_URL"] = "postgres://pooled/db"
+	delete(env, "MIGRATIONS_DATABASE_URL")
+	cfg, err := loadConfig(mapEnv(env))
+	if err != nil {
+		t.Fatalf("loadConfig: %v", err)
+	}
+	locker := startupResyncLocker(cfg)
+	if locker.dsn != "" {
+		t.Fatalf("startup resync lock dsn = %q with MIGRATIONS_DATABASE_URL unset, want empty (no PgBouncer fallback)", locker.dsn)
+	}
+	if locker.key != startupResyncLockKey {
+		t.Fatalf("startup resync lock key = %#x, want %#x", locker.key, startupResyncLockKey)
+	}
+	if _, ok, err := locker.TryLock(context.Background()); ok || !errors.Is(err, errNoDirectDSN) {
+		t.Fatalf("TryLock = %v, %v; want errNoDirectDSN", ok, err)
+	}
+}
+
 func waitForCalls(t *testing.T, uc *stubResyncer, n int) {
 	t.Helper()
 	for i := 0; i < 2000; i++ {
