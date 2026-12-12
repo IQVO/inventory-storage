@@ -25,7 +25,7 @@ func (w *world) resyncBinLevels(ctx context.Context, site string) error {
 		w.resync.ledger = memory.NewBinLevelLedger(w.stock)
 	}
 	uc := &usecases.ResyncBinLevels{
-		Pairs: w.stock, Locations: w.locations,
+		Pairs: w.resync.ledger, Locations: w.locations,
 		Levels: &usecases.BinLevelEmitter{Ledger: w.resync.ledger, Locations: w.locations, Events: w.publisher, Clock: w.clock},
 	}
 	res, err := uc.Execute(ctx, usecases.ResyncBinLevelsCommand{Site: shared.SiteID(site)})

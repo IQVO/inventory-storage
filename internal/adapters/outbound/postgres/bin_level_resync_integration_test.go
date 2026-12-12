@@ -15,7 +15,8 @@ import (
 	"github.com/claudioed/inventory-storage/internal/domain/shared"
 )
 
-// ADR 0056 against a real Postgres: the resync lists only stocked pairs in
+// ADR 0056 against a real Postgres: the resync lists the stocked pairs and the
+// pairs that have published a level in
 // keyset order and re-emits each through the ordinary emitter, so its
 // versions interleave with live changes without a gap or a step back.
 
@@ -42,7 +43,7 @@ func resyncUseCase(pool *pgxpool.Pool, batch int) *usecases.ResyncBinLevels {
 	}
 }
 
-func TestBinLevelLedger_ListStockedPairsAfterIsAKeysetOverStockedPairs(t *testing.T) {
+func TestBinLevelLedger_ListLevelPairsAfterIsAKeysetOverStockedPairs(t *testing.T) {
 	pool := outboxDB(t)
 	seedRelocationWorld(t, pool) // pgRelFrom: 10 x SKU-REL, fleet-owned
 	insertUnit(t, pool, "su-own", "SKU-REL", pgRelFrom, 4, "AVAILABLE", "seller-1")
@@ -54,7 +55,7 @@ func TestBinLevelLedger_ListStockedPairsAfterIsAKeysetOverStockedPairs(t *testin
 	ledger := postgres.NewBinLevelLedger(pool)
 	ctx := context.Background()
 
-	first, err := ledger.ListStockedPairsAfter(ctx, shared.BinLevelPair{}, 2)
+	first, err := ledger.ListLevelPairsAfter(ctx, shared.BinLevelPair{}, 2)
 	if err != nil {
 		t.Fatalf("list: %v", err)
 	}
@@ -65,7 +66,7 @@ func TestBinLevelLedger_ListStockedPairsAfterIsAKeysetOverStockedPairs(t *testin
 	if len(first) != 2 || first[0] != want[0] || first[1] != want[1] {
 		t.Fatalf("first page = %+v, want %+v", first, want)
 	}
-	rest, err := ledger.ListStockedPairsAfter(ctx, first[1], 2)
+	rest, err := ledger.ListLevelPairsAfter(ctx, first[1], 2)
 	if err != nil {
 		t.Fatalf("list after: %v", err)
 	}

@@ -28,7 +28,7 @@ type ResyncBinLevelsCommand struct {
 type ResyncResult struct {
 	// Emitted is the number of BinStockLevelChanged (reason RESYNC) enqueued.
 	Emitted int
-	// Skipped is the number of stocked pairs not emitted: a bin of another
+	// Skipped is the number of listed pairs not emitted: a bin of another
 	// site than Command.Site, or a bin without a site (not registered, or no
 	// site custody and no location-code id), which never raises a level.
 	Skipped int
@@ -38,8 +38,9 @@ type ResyncResult struct {
 	Truncated bool
 }
 
-// ResyncBinLevels re-emits the CURRENT level of every stocked (bin, sku,
-// owner) as an ordinary BinStockLevelChanged with reason RESYNC (ADR 0056), so
+// ResyncBinLevels re-emits the CURRENT level of every (bin, sku, owner) that
+// holds stock or has published a level as an ordinary BinStockLevelChanged
+// with reason RESYNC (ADR 0056), so
 // a consumer that never saw a pair (it started after the pair last moved, or
 // the event left the broker's retention) learns it without a REST read.
 //
@@ -51,14 +52,16 @@ type ResyncResult struct {
 // transaction. A concurrent pick of the same pair therefore either commits
 // first (the resync carries its result at a higher version) or waits and
 // emits after it; a consumer that keeps the highest version is never set
-// back. A pair with no stock (every unit UNLOCATED, REMOVED, HELD or empty)
-// emits nothing.
+// back. A pair that has published a level is re-emitted even when it holds
+// nothing now (at on_hand 0), so a consumer that lost the zero event is
+// corrected; only a pair that never published and holds no stock emits
+// nothing.
 //
 // Batches commit independently: a failure returns the error with the earlier
 // batches already enqueued, which is harmless (re-running only bumps the
 // versions again).
 type ResyncBinLevels struct {
-	Pairs     ports.StockedLevelPairs
+	Pairs     ports.LevelPairs
 	Locations ports.LocationRepo
 	// Levels is the same emitter the stock-moving use cases use; required.
 	Levels     *BinLevelEmitter
@@ -106,7 +109,7 @@ func (uc *ResyncBinLevels) runBatch(ctx context.Context, cmd ResyncBinLevelsComm
 	err := uc.Levels.Atomically(ctx, uc.UnitOfWork, func(ctx context.Context) error {
 		page, stop, emitted, skipped = nil, false, 0, 0
 		var err error
-		if page, err = uc.Pairs.ListStockedPairsAfter(ctx, cursor, batch); err != nil {
+		if page, err = uc.Pairs.ListLevelPairsAfter(ctx, cursor, batch); err != nil {
 			return err
 		}
 		for _, p := range page {

@@ -30,7 +30,7 @@ func (u *resyncTxCounter) Execute(ctx context.Context, fn func(ctx context.Conte
 
 func resyncUC(e levelEnv, uow ports.UnitOfWork, batch int) *usecases.ResyncBinLevels {
 	return &usecases.ResyncBinLevels{
-		Pairs: e.Stock, Locations: e.Locations, Levels: e.Levels, UnitOfWork: uow, BatchSize: batch,
+		Pairs: e.Levels.Ledger.(ports.LevelPairs), Locations: e.Locations, Levels: e.Levels, UnitOfWork: uow, BatchSize: batch,
 	}
 }
 
@@ -206,7 +206,7 @@ func TestResyncBinLevels_WithoutAnEmitterIsAnError(t *testing.T) {
 
 type failingPairs struct{ err error }
 
-func (f failingPairs) ListStockedPairsAfter(context.Context, shared.BinLevelPair, int) ([]shared.BinLevelPair, error) {
+func (f failingPairs) ListLevelPairsAfter(context.Context, shared.BinLevelPair, int) ([]shared.BinLevelPair, error) {
 	return nil, f.err
 }
 

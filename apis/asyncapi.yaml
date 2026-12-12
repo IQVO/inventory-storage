@@ -2057,12 +2057,12 @@ components:
         `reason` is `STOW`, `PICK`, `RELOCATE`, `REPLENISHMENT`, `COUNT`,
         `RESERVE`, `REVOKE`, `UNLOCATED` or `RESYNC`; consumers ignore values
         they do not know. `RESYNC` (ADR 0056) re-emits the CURRENT level of a
-        stocked (bin, sku, owner) pair without any ledger change, from the
+        (bin, sku, owner) pair that holds stock or has published a level, without any ledger change, from the
         `resync-bin-levels` subcommand or the opt-in startup run
         (`BIN_LEVEL_RESYNC_ON_START`), in keyset batches through the same
         outbox and version counter as a live change, so its `version` is
         higher than any level already published and a consumer applies it like
-        any other level; a pair with no stock left emits nothing. `REPLENISHMENT` is the reason of a relocation made by a completed
+        any other level; a pair that has published a level is re-emitted, at 0 when empty, and a pair that never published and holds no stock emits nothing. `REPLENISHMENT` is the reason of a relocation made by a completed
         REPLENISH task (ADR 0041: two events, the source bin then the
         destination bin, like RELOCATE), and `UNLOCATED` is reserved for an
         unlocated receive with a bin: it is not emitted today (a receive names
@@ -4810,7 +4810,7 @@ components:
                     What moved the level. Consumers ignore values they do not
                     know. UNLOCATED is not emitted yet; REPLENISHMENT is emitted by
                     a completed REPLENISH task (ADR 0041); RESYNC re-emits the
-                    current level of a stocked pair without a ledger change
+                    current level of a pair that holds stock or has published a level (at 0 when empty) without a ledger change
                     (ADR 0056).
                 occurred_at:
                   type: string

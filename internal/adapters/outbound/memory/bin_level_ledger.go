@@ -2,6 +2,7 @@ package memory
 
 import (
 	"context"
+	"sort"
 	"sync"
 
 	"github.com/claudioed/inventory-storage/internal/application/ports"
@@ -55,3 +56,28 @@ func (l *BinLevelLedger) Advance(ctx context.Context, bin shared.BinId, sku shar
 }
 
 var _ ports.BinLevelLedger = (*BinLevelLedger)(nil)
+
+// ListLevelPairsAfter implements ports.LevelPairs (ADR 0056): the union of
+// the stocked pairs and every pair this ledger has versioned, so a pair that
+// published a level and went to zero is re-emitted at 0.
+func (l *BinLevelLedger) ListLevelPairsAfter(_ context.Context, after shared.BinLevelPair, limit int) ([]shared.BinLevelPair, error) {
+	l.mu.Lock()
+	known := l.stock.stockedPairs()
+	for key := range l.versions {
+		known[shared.BinLevelPair{Bin: key.bin, SKU: key.sku, Owner: key.owner}] = true
+	}
+	l.mu.Unlock()
+	pairs := make([]shared.BinLevelPair, 0, len(known))
+	for p := range known {
+		if pairLess(after, p) {
+			pairs = append(pairs, p)
+		}
+	}
+	sort.Slice(pairs, func(i, j int) bool { return pairLess(pairs[i], pairs[j]) })
+	if limit > 0 && len(pairs) > limit {
+		pairs = pairs[:limit]
+	}
+	return pairs, nil
+}
+
+var _ ports.LevelPairs = (*BinLevelLedger)(nil)

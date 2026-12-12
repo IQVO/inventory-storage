@@ -242,8 +242,8 @@ consumer" below).
 
 A consumer of `BinStockLevelChanged` (pick-face-replenishment) that started
 after a (bin, sku) last moved, or lost events past the topic's retention, does
-not know that level. Re-emit the current level of every stocked pair
-([ADR 0056](../adr/0056-bin-level-resync.md)):
+not know that level. Re-emit the current level of every pair that holds
+stock or has published a level ([ADR 0056](../adr/0056-bin-level-resync.md)):
 
 ```bash
 kubectl exec deploy/inventory-storage -- ./inventory resync-bin-levels            # every site
@@ -251,12 +251,14 @@ kubectl exec deploy/inventory-storage -- ./inventory resync-bin-levels --site WH
 ```
 
 The subcommand needs only `DATABASE_URL` (already in the pod's environment),
-walks the stocked pairs in batches of 500, enqueues one `BinStockLevelChanged`
+walks those pairs in batches of 500, enqueues one `BinStockLevelChanged`
 with reason `RESYNC` per pair into the outbox and exits with a log line
 (`emitted`, `skipped`, `batches`). The running service's outbox relay publishes
 the rows, so watch the outbox backlog (see "Inspect stuck outbox rows"). Each
 run bumps every pair's version; re-running after a failure is safe. A pair
-with no stock emits nothing.
+that has published a level and has no stock left is re-emitted at `onHand` 0,
+so a consumer that missed its zero event is corrected; a pair that never
+published and holds nothing emits nothing.
 
 For an automatic run at every start set `config.binLevelResyncOnStart: true`
 (`BIN_LEVEL_RESYNC_ON_START`). It runs in the background, never blocks

@@ -1,9 +1,10 @@
 # The bin level resync (ADR 0056). BinStockLevelChanged is raised only when a
 # ledger change moves a (bin, sku, owner) level, so a consumer that started
 # after a pair last moved never learns it. The resync re-emits the CURRENT
-# level of every stocked pair as the ordinary event with reason RESYNC, through
-# the same emitter and version counter as a live change; a pair without stock
-# emits nothing.
+# level of every pair that holds stock or has already published a level (at
+# 0 when it went empty) as the ordinary event with reason RESYNC, through
+# the same emitter and version counter as a live change; a pair that never
+# published and holds no stock emits nothing.
 #
 # Derived from: ADR 0040 (the level event and its version), ADR 0056 (the
 # resync), use-cases.md ResyncBinLevels.
@@ -39,7 +40,20 @@ Feature: Re-emitting the current bin levels
     Then the BinStockLevelChanged versions published are "1,2"
 
   @bdd
-  Scenario: A bin with no stock left emits nothing
+  Scenario: A bin with no stock left emits its zero level once it has published one
+    Given 5 units of SKU "SKU-R3" are Stowed into Bin "RS-A1"
+    And the bin levels are resynced
+    And I run a Cycle count on Bin "RS-A1" with counted quantity 0
+    When the bin levels are resynced
+    Then the BinStockLevelChanged events published are:
+      | bin   | onHand | reserved | reason |
+      | RS-A1 | 5      | 0        | RESYNC |
+      | RS-A1 | 0      | 0        | RESYNC |
+    And the BinStockLevelChanged versions published are "1,2"
+    And the resync emitted 1 level
+
+  @bdd
+  Scenario: A bin that never published a level and holds no stock emits nothing
     Given 5 units of SKU "SKU-R3" are Stowed into Bin "RS-A1"
     And I run a Cycle count on Bin "RS-A1" with counted quantity 0
     When the bin levels are resynced

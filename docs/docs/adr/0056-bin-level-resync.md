@@ -4,7 +4,7 @@ slug: /adr/0056-bin-level-resync
 title: "0056. Bin level resync: re-emit current BinStockLevelChanged levels with reason RESYNC"
 sidebar_label: "0056. Bin level resync"
 sidebar_position: 56
-description: "ADR 0056: ResyncBinLevels re-emits the current level of every stocked (bin, sku, owner) as the ordinary BinStockLevelChanged with reason RESYNC, in keyset batches of 500 through BinLevelEmitter and the outbox. Triggered by the resync-bin-levels [--site] subcommand or an opt-in, capped startup run (BIN_LEVEL_RESYNC_ON_START, default false). Supersedes ADR 0040's no-backfill consequence."
+description: "ADR 0056: ResyncBinLevels re-emits the current level of every (bin, sku, owner) that holds stock or has published a level (at 0 when it went empty) as the ordinary BinStockLevelChanged with reason RESYNC, in keyset batches of 500 through BinLevelEmitter and the outbox. Triggered by the resync-bin-levels [--site] subcommand or an opt-in, capped startup run (BIN_LEVEL_RESYNC_ON_START, default false). Supersedes ADR 0040's no-backfill consequence."
 ---
 
 # 0056. Bin level resync: re-emit current BinStockLevelChanged levels with reason RESYNC
@@ -25,13 +25,17 @@ pick slot that is already below its minimum is then never detected.
 
 ## Decision
 
-1. **Use case.** `ResyncBinLevels` walks every stocked (bin, sku, owner) pair in ascending
-   keyset order, 500 pairs per transaction (`DefaultResyncBatchSize`). Each batch goes through
+1. **Use case.** `ResyncBinLevels` walks, in ascending keyset order, every (bin, sku, owner)
+   pair a consumer may know: the union of the pairs that hold stock and every pair that has
+   already published a level (it has a `bin_sku_levels` version row). It does so 500 pairs per
+   transaction (`DefaultResyncBatchSize`). Each batch goes through
    `BinLevelEmitter.Atomically` + `TrackFor` with reason `RESYNC`, exactly like a live change:
    the pair's version row is bumped under its row lock (created at 1 for a pair never seen),
    the level is read after the bump and one outbox row is written per pair in the same
-   transaction. A pair with no stock emits nothing. A bin without a site raises nothing, as in
-   ADR 0040.
+   transaction. A pair that published a level and has since gone to zero (picked out, counted
+   to 0, removed or held) is re-emitted at `onHand` 0, so a consumer that lost the zero event
+   is corrected. A pair that never published and holds nothing emits nothing (no consumer
+   knows it). A bin without a site raises nothing, as in ADR 0040.
 2. **Same event.** The event is the ordinary
    `com.warehouse.wms.inventory-storage.stock.BinStockLevelChanged` (dataschema
    `urn:warehouse:inventory-storage:events:BinStockLevelChanged:v1`), on the integration topic
@@ -54,7 +58,8 @@ pick slot that is already below its minimum is then never detected.
 
 - A consumer can recover its whole level read model without a REST read and without a second
   ledger.
-- Each run bumps the version of every stocked pair and writes one outbox row per pair; the
+- Each run bumps the version of every listed pair (stocked, or published before) and writes one
+  outbox row per pair; the
   outbox and the topic carry that burst. The startup run stays off by default for that reason.
 - No REST endpoint, no new event type and no analytics variant is added.
 - The chart renders `BIN_LEVEL_RESYNC_ON_START` at the code default `false`
