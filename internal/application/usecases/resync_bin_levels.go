@@ -80,7 +80,7 @@ func (uc *ResyncBinLevels) Execute(ctx context.Context, cmd ResyncBinLevelsComma
 	if batch <= 0 {
 		batch = DefaultResyncBatchSize
 	}
-	var cursor ports.BinLevelPair
+	var cursor shared.BinLevelPair
 	for {
 		if err := ctx.Err(); err != nil {
 			return res, err
@@ -99,8 +99,8 @@ func (uc *ResyncBinLevels) Execute(ctx context.Context, cmd ResyncBinLevelsComma
 
 // runBatch lists one page after cursor and tracks its pairs in one
 // transaction. stop is true when the cap was reached.
-func (uc *ResyncBinLevels) runBatch(ctx context.Context, cmd ResyncBinLevelsCommand, cursor ports.BinLevelPair, batch int, res *ResyncResult) ([]ports.BinLevelPair, bool, error) {
-	var page []ports.BinLevelPair
+func (uc *ResyncBinLevels) runBatch(ctx context.Context, cmd ResyncBinLevelsCommand, cursor shared.BinLevelPair, batch int, res *ResyncResult) ([]shared.BinLevelPair, bool, error) {
+	var page []shared.BinLevelPair
 	stop := false
 	emitted, skipped := 0, 0
 	err := uc.Levels.Atomically(ctx, uc.UnitOfWork, func(ctx context.Context) error {

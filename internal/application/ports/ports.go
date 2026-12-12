@@ -143,14 +143,6 @@ type BinLevelLedger interface {
 	Advance(ctx context.Context, bin shared.BinId, sku shared.SKU, owner shared.OwnerRef) (shared.BinLevel, error)
 }
 
-// BinLevelPair names one level of BinStockLevelChanged: one SKU held by one
-// owner in one bin (the empty owner is fleet-owned stock).
-type BinLevelPair struct {
-	Bin   shared.BinId
-	SKU   shared.SKU
-	Owner shared.OwnerRef
-}
-
 // StockedLevelPairs lists the levels a resync re-emits (ADR 0056).
 type StockedLevelPairs interface {
 	// ListStockedPairsAfter returns at most limit pairs strictly after
@@ -158,7 +150,7 @@ type StockedLevelPairs interface {
 	// BinLevelLedger reads it holds stock: units not UNLOCATED, REMOVED or
 	// HELD, with a quantity sum above zero. The zero pair starts at the
 	// beginning; the last pair returned is the next call's cursor.
-	ListStockedPairsAfter(ctx context.Context, after BinLevelPair, limit int) ([]BinLevelPair, error)
+	ListStockedPairsAfter(ctx context.Context, after shared.BinLevelPair, limit int) ([]shared.BinLevelPair, error)
 }
 
 // Clock abstracts current time so use cases and tests are deterministic.

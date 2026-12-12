@@ -11,7 +11,6 @@ import (
 
 	outboundkafka "github.com/claudioed/inventory-storage/internal/adapters/outbound/kafka"
 	"github.com/claudioed/inventory-storage/internal/adapters/outbound/postgres"
-	"github.com/claudioed/inventory-storage/internal/application/ports"
 	"github.com/claudioed/inventory-storage/internal/application/usecases"
 	"github.com/claudioed/inventory-storage/internal/domain/shared"
 )
@@ -55,11 +54,11 @@ func TestBinLevelLedger_ListStockedPairsAfterIsAKeysetOverStockedPairs(t *testin
 	ledger := postgres.NewBinLevelLedger(pool)
 	ctx := context.Background()
 
-	first, err := ledger.ListStockedPairsAfter(ctx, ports.BinLevelPair{}, 2)
+	first, err := ledger.ListStockedPairsAfter(ctx, shared.BinLevelPair{}, 2)
 	if err != nil {
 		t.Fatalf("list: %v", err)
 	}
-	want := []ports.BinLevelPair{
+	want := []shared.BinLevelPair{
 		{Bin: pgRelFrom, SKU: "SKU-REL"},
 		{Bin: pgRelFrom, SKU: "SKU-REL", Owner: "seller-1"},
 	}
@@ -70,7 +69,7 @@ func TestBinLevelLedger_ListStockedPairsAfterIsAKeysetOverStockedPairs(t *testin
 	if err != nil {
 		t.Fatalf("list after: %v", err)
 	}
-	if len(rest) != 1 || rest[0] != (ports.BinLevelPair{Bin: pgRelTo, SKU: "SKU-B"}) {
+	if len(rest) != 1 || rest[0] != (shared.BinLevelPair{Bin: pgRelTo, SKU: "SKU-B"}) {
 		t.Fatalf("second page = %+v, want only %s/SKU-B (zero, removed, unlocated and held pairs are not stocked)", rest, pgRelTo)
 	}
 }

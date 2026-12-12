@@ -243,3 +243,12 @@ func (e BinStockLevelChanged) ForOwner(owner OwnerRef) BinStockLevelChanged {
 	e.OwnerRef = owner
 	return e
 }
+
+// BinLevelPair names one level of BinStockLevelChanged: one SKU held by one
+// owner in one bin (the empty owner is fleet-owned stock). It is the keyset
+// cursor of the bin level resync (ADR 0056).
+type BinLevelPair struct {
+	Bin   BinId
+	SKU   SKU
+	Owner OwnerRef
+}

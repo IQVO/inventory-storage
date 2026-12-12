@@ -81,17 +81,17 @@ func (r *StockRepo) FindByBin(_ context.Context, binID shared.BinId) ([]*stock.S
 
 // ListStockedPairsAfter implements ports.StockedLevelPairs with the same
 // exclusions as BinLevelLedger.Advance (UNLOCATED, REMOVED, HELD).
-func (r *StockRepo) ListStockedPairsAfter(_ context.Context, after ports.BinLevelPair, limit int) ([]ports.BinLevelPair, error) {
+func (r *StockRepo) ListStockedPairsAfter(_ context.Context, after shared.BinLevelPair, limit int) ([]shared.BinLevelPair, error) {
 	r.mu.RLock()
-	onHand := make(map[ports.BinLevelPair]int)
+	onHand := make(map[shared.BinLevelPair]int)
 	for _, u := range r.units {
 		if u.State() == stock.StateUnlocated || u.State() == stock.StateRemoved || u.State() == stock.StateHeld {
 			continue
 		}
-		onHand[ports.BinLevelPair{Bin: u.BinID(), SKU: u.SKU(), Owner: u.OwnerRef()}] += u.Quantity().Int()
+		onHand[shared.BinLevelPair{Bin: u.BinID(), SKU: u.SKU(), Owner: u.OwnerRef()}] += u.Quantity().Int()
 	}
 	r.mu.RUnlock()
-	pairs := make([]ports.BinLevelPair, 0, len(onHand))
+	pairs := make([]shared.BinLevelPair, 0, len(onHand))
 	for p, qty := range onHand {
 		if qty > 0 && pairLess(after, p) {
 			pairs = append(pairs, p)
@@ -105,7 +105,7 @@ func (r *StockRepo) ListStockedPairsAfter(_ context.Context, after ports.BinLeve
 }
 
 // pairLess orders pairs by (bin, sku, owner).
-func pairLess(a, b ports.BinLevelPair) bool {
+func pairLess(a, b shared.BinLevelPair) bool {
 	if a.Bin != b.Bin {
 		return a.Bin < b.Bin
 	}

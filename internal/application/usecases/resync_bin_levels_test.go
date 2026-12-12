@@ -206,7 +206,7 @@ func TestResyncBinLevels_WithoutAnEmitterIsAnError(t *testing.T) {
 
 type failingPairs struct{ err error }
 
-func (f failingPairs) ListStockedPairsAfter(context.Context, ports.BinLevelPair, int) ([]ports.BinLevelPair, error) {
+func (f failingPairs) ListStockedPairsAfter(context.Context, shared.BinLevelPair, int) ([]shared.BinLevelPair, error) {
 	return nil, f.err
 }
 
