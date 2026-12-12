@@ -57,3 +57,41 @@ func (l *BinLevelLedger) Advance(ctx context.Context, bin shared.BinId, sku shar
 }
 
 var _ ports.BinLevelLedger = (*BinLevelLedger)(nil)
+
+// ListStockedPairsAfter implements ports.StockedLevelPairs (ADR 0056): a
+// keyset over the (bin, sku, owner) groups of stock_units with the SAME
+// exclusions as Advance's level read, keeping only the groups whose quantity
+// sum is above zero. The row comparison against the cursor is on the grouped
+// key, so a page never repeats or skips a pair.
+func (l *BinLevelLedger) ListStockedPairsAfter(ctx context.Context, after ports.BinLevelPair, limit int) ([]ports.BinLevelPair, error) {
+	q := querierFrom(ctx, l.pool)
+	rows, err := q.Query(ctx, `
+		SELECT bin_id, sku, COALESCE(owner_ref, '') AS owner
+		FROM stock_units
+		WHERE state NOT IN ($1, $2, $3)
+		  AND (bin_id, sku, COALESCE(owner_ref, '')) > ($4, $5, $6)
+		GROUP BY bin_id, sku, COALESCE(owner_ref, '')
+		HAVING SUM(quantity) > 0
+		ORDER BY bin_id, sku, owner
+		LIMIT $7
+	`, string(stock.StateUnlocated), string(stock.StateRemoved), string(stock.StateHeld),
+		after.Bin.String(), after.SKU.String(), after.Owner.String(), limit)
+	if err != nil {
+		return nil, fmt.Errorf("postgres: list stocked level pairs: %w", err)
+	}
+	defer rows.Close()
+	var pairs []ports.BinLevelPair
+	for rows.Next() {
+		var bin, sku, owner string
+		if err := rows.Scan(&bin, &sku, &owner); err != nil {
+			return nil, fmt.Errorf("postgres: scan stocked level pair: %w", err)
+		}
+		pairs = append(pairs, ports.BinLevelPair{Bin: shared.BinId(bin), SKU: shared.SKU(sku), Owner: shared.OwnerRef(owner)})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("postgres: list stocked level pairs: %w", err)
+	}
+	return pairs, nil
+}
+
+var _ ports.StockedLevelPairs = (*BinLevelLedger)(nil)

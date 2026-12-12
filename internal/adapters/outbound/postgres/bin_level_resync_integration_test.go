@@ -1,0 +1,166 @@
+//go:build integration
+
+package postgres_test
+
+import (
+	"context"
+	"sync"
+	"testing"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	outboundkafka "github.com/claudioed/inventory-storage/internal/adapters/outbound/kafka"
+	"github.com/claudioed/inventory-storage/internal/adapters/outbound/postgres"
+	"github.com/claudioed/inventory-storage/internal/application/ports"
+	"github.com/claudioed/inventory-storage/internal/application/usecases"
+	"github.com/claudioed/inventory-storage/internal/domain/shared"
+)
+
+// ADR 0056 against a real Postgres: the resync lists only stocked pairs in
+// keyset order and re-emits each through the ordinary emitter, so its
+// versions interleave with live changes without a gap or a step back.
+
+func insertUnit(t *testing.T, pool *pgxpool.Pool, id, sku string, bin shared.BinId, qty int, state, owner string) {
+	t.Helper()
+	var ownerRef any
+	if owner != "" {
+		ownerRef = owner
+	}
+	if _, err := pool.Exec(context.Background(),
+		`INSERT INTO stock_units (id, sku, bin_id, quantity, reserved, state, owner_ref) VALUES ($1, $2, $3, $4, 0, $5, $6)`,
+		id, sku, bin.String(), qty, state, ownerRef); err != nil {
+		t.Fatalf("insert unit %s: %v", id, err)
+	}
+}
+
+func resyncUseCase(pool *pgxpool.Pool, batch int) *usecases.ResyncBinLevels {
+	return &usecases.ResyncBinLevels{
+		Pairs:      postgres.NewBinLevelLedger(pool),
+		Locations:  postgres.NewLocationRepo(pool),
+		Levels:     levelEmitter(pool, outboundkafka.NewPublisher(nil, nil)),
+		UnitOfWork: postgres.NewUnitOfWork(pool),
+		BatchSize:  batch,
+	}
+}
+
+func TestBinLevelLedger_ListStockedPairsAfterIsAKeysetOverStockedPairs(t *testing.T) {
+	pool := outboxDB(t)
+	seedRelocationWorld(t, pool) // pgRelFrom: 10 x SKU-REL, fleet-owned
+	insertUnit(t, pool, "su-own", "SKU-REL", pgRelFrom, 4, "AVAILABLE", "seller-1")
+	insertUnit(t, pool, "su-b", "SKU-B", pgRelTo, 2, "AVAILABLE", "")
+	insertUnit(t, pool, "su-gone", "SKU-GONE", pgRelTo, 0, "REMOVED", "")
+	insertUnit(t, pool, "su-unl", "SKU-UNL", pgRelTo, 3, "UNLOCATED", "")
+	insertUnit(t, pool, "su-held", "SKU-HELD", pgRelTo, 3, "HELD", "")
+	insertUnit(t, pool, "su-zero", "SKU-ZERO", pgRelTo2, 0, "AVAILABLE", "")
+	ledger := postgres.NewBinLevelLedger(pool)
+	ctx := context.Background()
+
+	first, err := ledger.ListStockedPairsAfter(ctx, ports.BinLevelPair{}, 2)
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	want := []ports.BinLevelPair{
+		{Bin: pgRelFrom, SKU: "SKU-REL"},
+		{Bin: pgRelFrom, SKU: "SKU-REL", Owner: "seller-1"},
+	}
+	if len(first) != 2 || first[0] != want[0] || first[1] != want[1] {
+		t.Fatalf("first page = %+v, want %+v", first, want)
+	}
+	rest, err := ledger.ListStockedPairsAfter(ctx, first[1], 2)
+	if err != nil {
+		t.Fatalf("list after: %v", err)
+	}
+	if len(rest) != 1 || rest[0] != (ports.BinLevelPair{Bin: pgRelTo, SKU: "SKU-B"}) {
+		t.Fatalf("second page = %+v, want only %s/SKU-B (zero, removed, unlocated and held pairs are not stocked)", rest, pgRelTo)
+	}
+}
+
+func TestResyncBinLevels_EnqueuesOneResyncPerPairAndAdvancesTheVersion(t *testing.T) {
+	pool := outboxDB(t)
+	seedRelocationWorld(t, pool)
+	insertUnit(t, pool, "su-own", "SKU-REL", pgRelFrom, 4, "AVAILABLE", "seller-1")
+	insertUnit(t, pool, "su-b", "SKU-B", pgRelTo, 2, "AVAILABLE", "")
+	ctx := context.Background()
+
+	res, err := resyncUseCase(pool, 2).Execute(ctx, usecases.ResyncBinLevelsCommand{})
+	if err != nil {
+		t.Fatalf("resync: %v", err)
+	}
+	if res.Emitted != 3 || res.Batches != 2 {
+		t.Fatalf("result = %+v, want 3 emitted in 2 batches", res)
+	}
+	if _, err := resyncUseCase(pool, 2).Execute(ctx, usecases.ResyncBinLevelsCommand{Site: "WH1"}); err != nil {
+		t.Fatalf("second resync: %v", err)
+	}
+	rows := levelRows(t, pool)
+	if len(rows) != 6 {
+		t.Fatalf("level events = %d, want 6 (3 pairs x 2 runs)", len(rows))
+	}
+	for i, r := range rows {
+		wantVersion := int64(1 + i/3)
+		if r.Data.Reason != "RESYNC" || r.Data.Version != wantVersion || r.Data.SiteCode != "WH1" {
+			t.Fatalf("event %d = %+v, want RESYNC version %d at WH1", i, r.Data, wantVersion)
+		}
+	}
+	if rows[0].Data.OnHand != 10 || rows[1].Data.OnHand != 4 || rows[2].Data.OnHand != 2 || rows[2].Key != pgRelTo.String()+":SKU-B" {
+		t.Fatalf("first run = %+v, want on_hand 10, 4, 2 keyed <bin>:<sku>", rows[:3])
+	}
+	if v, _ := levelVersion(t, pool, pgRelTo, "SKU-B"); v != 2 {
+		t.Fatalf("persisted version = %d, want 2", v)
+	}
+}
+
+// A resync running while picks change the same pair: every version is used
+// once, in the order the outbox rows were written, and the counter ends at
+// the number of events.
+func TestResyncBinLevels_ConcurrentLiveChangesKeepVersionsMonotonic(t *testing.T) {
+	const live = 10
+	pool := outboxDB(t)
+	seedRelocationWorld(t, pool)
+	em := levelEmitter(pool, outboundkafka.NewPublisher(nil, nil))
+	uow := postgres.NewUnitOfWork(pool)
+
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	errs := make([]error, live+1)
+	for i := 0; i < live; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			<-start
+			errs[i] = em.Atomically(context.Background(), uow, func(ctx context.Context) error {
+				return em.Track(ctx, shared.BinLevelPick, pgRelFrom, "SKU-REL")
+			})
+		}(i)
+	}
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		<-start
+		_, errs[live] = resyncUseCase(pool, 1).Execute(context.Background(), usecases.ResyncBinLevelsCommand{})
+	}()
+	close(start)
+	wg.Wait()
+	for i, err := range errs {
+		if err != nil {
+			t.Fatalf("writer %d: %v", i, err)
+		}
+	}
+
+	rows := levelRows(t, pool) // ORDER BY outbox id = write order
+	if len(rows) != live+1 {
+		t.Fatalf("events = %d, want %d", len(rows), live+1)
+	}
+	resyncs := 0
+	for i, r := range rows {
+		if r.Data.Version != int64(i+1) {
+			t.Fatalf("event %d has version %d: versions must rise 1..%d in outbox order", i, r.Data.Version, live+1)
+		}
+		if r.Data.Reason == "RESYNC" {
+			resyncs++
+		}
+	}
+	if resyncs != 1 {
+		t.Fatalf("RESYNC events = %d, want 1", resyncs)
+	}
+}
