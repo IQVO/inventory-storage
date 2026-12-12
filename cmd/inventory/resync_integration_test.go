@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/testcontainers/testcontainers-go"
@@ -100,6 +101,20 @@ func TestAdvisoryLocker_OneHolderOnADirectConnectionAndNothingLeftAfterRelease(t
 		}
 		return n
 	}
+	lockConns := func(want int) {
+		t.Helper()
+		var n int
+		for i := 0; i < 50; i++ {
+			if err := pool.QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity WHERE application_name = 'inventory-storage-startup-resync-lock'`).Scan(&n); err != nil {
+				t.Fatalf("count lock connections: %v", err)
+			}
+			if n == want {
+				return
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		t.Fatalf("%d lock connections open, want %d", n, want)
+	}
 
 	first, second := advisoryLocker{dsn: url, key: startupResyncLockKey}, advisoryLocker{dsn: url, key: startupResyncLockKey}
 	release, ok, err := first.TryLock(ctx)
@@ -112,10 +127,12 @@ func TestAdvisoryLocker_OneHolderOnADirectConnectionAndNothingLeftAfterRelease(t
 	if _, held, err := second.TryLock(ctx); err != nil || held {
 		t.Fatalf("second TryLock while held = %v, %v; want skipped", held, err)
 	}
+	lockConns(1) // the refused locker closed its connection
 	release()
 	if n := advisoryLocks(); n != 0 {
 		t.Fatalf("%d advisory locks left after release, want 0", n)
 	}
+	lockConns(0) // release closed the holder's connection
 	release2, ok, err := second.TryLock(ctx)
 	if err != nil || !ok {
 		t.Fatalf("TryLock after release = %v, %v; want the lock", ok, err)
