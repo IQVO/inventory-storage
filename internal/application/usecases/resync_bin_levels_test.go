@@ -11,8 +11,8 @@ import (
 	"github.com/claudioed/inventory-storage/internal/domain/stock"
 )
 
-// ResyncBinLevels (ADR 0056): re-emit the current level of every stocked
-// (bin, sku, owner) as BinStockLevelChanged with reason RESYNC, in keyset
+// ResyncBinLevels (ADR 0056): re-emit the current level of every (bin, sku,
+// owner) that holds stock or has published a level as BinStockLevelChanged with reason RESYNC, in keyset
 // batches, through the ordinary BinLevelEmitter.
 
 const (

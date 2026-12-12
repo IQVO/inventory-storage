@@ -11,7 +11,7 @@
 
 Feature: Re-emitting the current bin levels
   As a consumer that keeps a per-bin level read model from warehouse.inventory.events
-  I want the producer to re-emit the current level of every stocked bin
+  I want the producer to re-emit the current level of every (bin, sku, owner) that holds stock or has published a level
   So that a bin I never saw change is not unknown to me
 
   Background:
