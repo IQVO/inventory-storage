@@ -211,7 +211,9 @@ config:
   # Opt-in startup bin level resync (ADR 0056); BIN_LEVEL_RESYNC_ON_START.
   # true re-emits BinStockLevelChanged (reason RESYNC) for every (bin, sku,
   # owner) that holds stock or has published a level, in the background at each start, capped at 50000 pairs
-  # (ERROR past the cap). Off by default: the operator one-shot is
+  # (ERROR past the cap). One replica runs it at a time (Postgres advisory
+  # lock; the others log INFO and skip), and every restart runs it again.
+  # Off by default: the operator one-shot is
   # `./inventory resync-bin-levels [--site <site>]`.
   binLevelResyncOnStart: false
   # All four consumers ALWAYS run and each needs a stable, non-empty consumer

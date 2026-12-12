@@ -72,13 +72,60 @@ func binLevelResyncOnStart(logger *slog.Logger) bool {
 	return on
 }
 
+// startupResyncLockKey is the Postgres advisory lock key the startup run
+// holds (pg_try_advisory_lock), so only one replica runs it at a time. It is
+// fixed and must never be reused for another lock: 0x0056 (ADR 0056) in the
+// high bits, "RSYN" in the low ones.
+const startupResyncLockKey int64 = 0x0056_0000_5253_594e
+
+// startupLocker takes the startup run's cluster-wide lock without waiting:
+// ok is false when another replica holds it. release frees it.
+type startupLocker interface {
+	TryLock(ctx context.Context) (release func(), ok bool, err error)
+}
+
+// advisoryLocker is the Postgres startupLocker: a session-level
+// pg_try_advisory_lock on a connection held for the whole run, released with
+// pg_advisory_unlock (and, if that fails, by closing the connection).
+type advisoryLocker struct {
+	pool *pgxpool.Pool
+	key  int64
+}
+
+func (l advisoryLocker) TryLock(ctx context.Context) (func(), bool, error) {
+	conn, err := l.pool.Acquire(ctx)
+	if err != nil {
+		return nil, false, fmt.Errorf("acquire connection for the startup resync lock: %w", err)
+	}
+	var ok bool
+	if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock($1)`, l.key).Scan(&ok); err != nil {
+		conn.Release()
+		return nil, false, fmt.Errorf("pg_try_advisory_lock: %w", err)
+	}
+	if !ok {
+		conn.Release()
+		return nil, false, nil
+	}
+	return func() {
+		if _, err := conn.Exec(context.WithoutCancel(ctx), `SELECT pg_advisory_unlock($1)`, l.key); err != nil {
+			_ = conn.Conn().Close(context.WithoutCancel(ctx)) // a closed session drops its advisory locks
+		}
+		conn.Release()
+	}, true, nil
+}
+
 // startBinLevelResync runs the opt-in startup resync in the background, so a
 // large site never holds readiness, and returns the stop func shutdown calls
 // before the pool closes: it cancels the run (it stops between batches; the
 // open batch rolls back) and waits for it, bounded by shutdownDrainTimeout.
 // It NEVER fails the boot: a failure or a run cut at the cap is logged at
 // ERROR, since consumers then still miss levels.
-func startBinLevelResync(ctx context.Context, logger *slog.Logger, enabled bool, uc binLevelResyncer) func() {
+//
+// The run holds lock (an advisory lock in production) for its whole length,
+// so with several replicas only one runs it; the others log at INFO and skip.
+// Every start still tries: a restart, or a later rollout, runs it again once
+// the lock is free.
+func startBinLevelResync(ctx context.Context, logger *slog.Logger, enabled bool, uc binLevelResyncer, lock startupLocker) func() {
 	if !enabled {
 		logger.Info("startup bin level resync disabled (BIN_LEVEL_RESYNC_ON_START=false)")
 		return func() {}
@@ -87,6 +134,16 @@ func startBinLevelResync(ctx context.Context, logger *slog.Logger, enabled bool,
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
+		release, ok, err := lock.TryLock(runCtx)
+		switch {
+		case err != nil:
+			logger.Error("startup bin level resync skipped: could not take its lock; run "+resyncCommand+" if consumers miss levels", "error", err)
+			return
+		case !ok:
+			logger.Info("startup bin level resync skipped: another replica holds its lock", "lock_key", startupResyncLockKey)
+			return
+		}
+		defer release()
 		res, err := uc.Execute(runCtx, usecases.ResyncBinLevelsCommand{MaxPairs: startupResyncMaxPairs})
 		logResync(logger, "startup bin level resync", res, err)
 	}()

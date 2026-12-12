@@ -57,7 +57,7 @@ func TestBinLevelResyncOnStart_DefaultsToFalse(t *testing.T) {
 func TestStartupResync_DisabledRunsNothing(t *testing.T) {
 	logger, _ := bufferLogger()
 	uc := &stubResyncer{}
-	startBinLevelResync(context.Background(), logger, false, uc)()
+	startBinLevelResync(context.Background(), logger, false, uc, &fakeLocker{})()
 	if n := len(uc.commands()); n != 0 {
 		t.Fatalf("disabled startup resync ran %d times", n)
 	}
@@ -66,7 +66,7 @@ func TestStartupResync_DisabledRunsNothing(t *testing.T) {
 func TestStartupResync_EnabledRunsOnceBoundedAndAllSites(t *testing.T) {
 	logger, buf := bufferLogger()
 	uc := &stubResyncer{res: usecases.ResyncResult{Emitted: 7, Batches: 1}}
-	stop := startBinLevelResync(context.Background(), logger, true, uc)
+	stop := startBinLevelResync(context.Background(), logger, true, uc, &fakeLocker{})
 	waitForCalls(t, uc, 1)
 	stop()
 	cmds := uc.commands()
@@ -85,7 +85,7 @@ func TestStartupResync_TruncationAndFailureLogAtErrorAndNeverFailTheBoot(t *test
 	} {
 		t.Run(name, func(t *testing.T) {
 			logger, buf := bufferLogger()
-			stop := startBinLevelResync(context.Background(), logger, true, uc)
+			stop := startBinLevelResync(context.Background(), logger, true, uc, &fakeLocker{})
 			waitForCalls(t, uc, 1)
 			stop()
 			if !strings.Contains(buf.String(), "level=ERROR") {
@@ -98,9 +98,69 @@ func TestStartupResync_TruncationAndFailureLogAtErrorAndNeverFailTheBoot(t *test
 func TestStartupResync_StopCancelsARunningResync(t *testing.T) {
 	logger, _ := bufferLogger()
 	uc := &stubResyncer{block: true}
-	stop := startBinLevelResync(context.Background(), logger, true, uc)
+	stop := startBinLevelResync(context.Background(), logger, true, uc, &fakeLocker{})
 	waitForCalls(t, uc, 1)
 	stop() // must return: the blocked Execute sees its ctx cancelled
+}
+
+// fakeLocker stands in for the Postgres advisory lock of the startup run.
+type fakeLocker struct {
+	mu       sync.Mutex
+	held     bool
+	err      error
+	tried    int
+	released int
+}
+
+func (f *fakeLocker) TryLock(context.Context) (func(), bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.tried++
+	if f.err != nil || f.held {
+		return nil, false, f.err
+	}
+	return func() {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		f.released++
+	}, true, nil
+}
+
+func (f *fakeLocker) counts() (tried, released int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.tried, f.released
+}
+
+func TestStartupResync_RunsUnderTheLockAndReleasesItAfter(t *testing.T) {
+	logger, _ := bufferLogger()
+	uc := &stubResyncer{}
+	lock := &fakeLocker{}
+	startBinLevelResync(context.Background(), logger, true, uc, lock)() // stop waits for the run
+	if tried, released := lock.counts(); len(uc.commands()) != 1 || tried != 1 || released != 1 {
+		t.Fatalf("runs=%d tried=%d released=%d, want one run under the lock, released after", len(uc.commands()), tried, released)
+	}
+}
+
+func TestStartupResync_SkipsQuietlyWhenAnotherReplicaHoldsTheLock(t *testing.T) {
+	logger, buf := bufferLogger()
+	uc := &stubResyncer{}
+	startBinLevelResync(context.Background(), logger, true, uc, &fakeLocker{held: true})()
+	if n := len(uc.commands()); n != 0 {
+		t.Fatalf("resync ran %d times while another replica held the lock", n)
+	}
+	if !strings.Contains(buf.String(), "level=INFO") || !strings.Contains(buf.String(), "another replica") || strings.Contains(buf.String(), "level=ERROR") {
+		t.Fatalf("log = %q, want one INFO skip line", buf.String())
+	}
+}
+
+func TestStartupResync_ALockErrorSkipsTheRunAtError(t *testing.T) {
+	logger, buf := bufferLogger()
+	uc := &stubResyncer{}
+	startBinLevelResync(context.Background(), logger, true, uc, &fakeLocker{err: errors.New("db down")})()
+	if n := len(uc.commands()); n != 0 || !strings.Contains(buf.String(), "level=ERROR") {
+		t.Fatalf("runs=%d log=%q, want no run and an ERROR", n, buf.String())
+	}
 }
 
 func waitForCalls(t *testing.T, uc *stubResyncer, n int) {

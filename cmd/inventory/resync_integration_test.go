@@ -66,4 +66,20 @@ func TestRunResyncCommand_EnqueuesResyncLevelsForOneSite(t *testing.T) {
 	if n != 1 || key != "WH1-STOR-AMB-A01-01-01-A:SKU-1" {
 		t.Fatalf("outbox has %d level rows (max key %q), want exactly the WH1 pair on the integration topic", n, key)
 	}
+
+	// The startup run's advisory lock: one holder at a time, free again after release.
+	first, second := advisoryLocker{pool: pool, key: startupResyncLockKey}, advisoryLocker{pool: pool, key: startupResyncLockKey}
+	release, ok, err := first.TryLock(ctx)
+	if err != nil || !ok {
+		t.Fatalf("first TryLock = %v, %v; want the lock", ok, err)
+	}
+	if _, held, err := second.TryLock(ctx); err != nil || held {
+		t.Fatalf("second TryLock while held = %v, %v; want skipped", held, err)
+	}
+	release()
+	release2, ok, err := second.TryLock(ctx)
+	if err != nil || !ok {
+		t.Fatalf("TryLock after release = %v, %v; want the lock", ok, err)
+	}
+	release2()
 }

@@ -49,6 +49,11 @@ pick slot that is already below its minimum is then never detected.
    - Opt-in startup run: `BIN_LEVEL_RESYNC_ON_START` (default `false`). When true, every start
      runs the resync in the background (never holding readiness), capped at 50000 pairs and
      10 minutes. A failure or a run cut at the cap is logged at ERROR and never fails the boot.
+     The run holds a Postgres advisory lock (`pg_try_advisory_lock`, fixed key
+     `0x005600005253594e`, `startupResyncLockKey`) for its whole length, so with several
+     replicas only one runs it; a replica that finds the lock held logs at INFO and skips.
+     Every start still tries the lock, so each restart or rollout runs the resync again once
+     no other replica holds it (one more burst of version bumps per start).
 4. **Concurrency.** A concurrent live change of the same pair either commits first (the resync
    carries its result at a higher version) or waits on the version row and emits after it, so a
    consumer that keeps the highest version is never set back. Batches commit independently; a
