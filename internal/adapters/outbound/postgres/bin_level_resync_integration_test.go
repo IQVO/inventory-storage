@@ -4,6 +4,7 @@ package postgres_test
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"testing"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/claudioed/inventory-storage/internal/adapters/outbound/postgres"
 	"github.com/claudioed/inventory-storage/internal/application/usecases"
 	"github.com/claudioed/inventory-storage/internal/domain/shared"
+	"github.com/claudioed/inventory-storage/internal/domain/stock"
 )
 
 // ADR 0056 against a real Postgres: the resync lists the stocked pairs and the
@@ -111,14 +113,27 @@ func TestResyncBinLevels_EnqueuesOneResyncPerPairAndAdvancesTheVersion(t *testin
 }
 
 // A resync running while picks change the same pair: every version is used
-// once, in the order the outbox rows were written, and the counter ends at
-// the number of events.
+// once, in the order the outbox rows were written, the counter ends at the
+// number of events, and each event carries the level read after its bump, so
+// a higher version never carries an older (larger) on_hand.
 func TestResyncBinLevels_ConcurrentLiveChangesKeepVersionsMonotonic(t *testing.T) {
-	const live = 10
+	const live = 10 // the seeded unit holds 10: each live writer picks one
 	pool := outboxDB(t)
 	seedRelocationWorld(t, pool)
 	em := levelEmitter(pool, outboundkafka.NewPublisher(nil, nil))
 	uow := postgres.NewUnitOfWork(pool)
+	units := postgres.NewStockRepo(pool)
+	pickOne := func(ctx context.Context) error {
+		u, err := units.FindByID(ctx, "su-rel-src")
+		if err != nil {
+			return err
+		}
+		picked := stock.RehydrateStockUnit(u.ID(), u.SKU(), u.BinID(), shared.Quantity(u.Quantity().Int()-1), u.Reserved(), u.State(), u.Version())
+		if err := units.Save(ctx, picked); err != nil {
+			return err
+		}
+		return em.Track(ctx, shared.BinLevelPick, pgRelFrom, "SKU-REL")
+	}
 
 	var wg sync.WaitGroup
 	start := make(chan struct{})
@@ -128,9 +143,12 @@ func TestResyncBinLevels_ConcurrentLiveChangesKeepVersionsMonotonic(t *testing.T
 		go func(i int) {
 			defer wg.Done()
 			<-start
-			errs[i] = em.Atomically(context.Background(), uow, func(ctx context.Context) error {
-				return em.Track(ctx, shared.BinLevelPick, pgRelFrom, "SKU-REL")
-			})
+			for { // optimistic stock lock: retry the pick on a lost race
+				errs[i] = em.Atomically(context.Background(), uow, pickOne)
+				if !errors.Is(errs[i], usecases.ErrConcurrentModification) {
+					return
+				}
+			}
 		}(i)
 	}
 	wg.Add(1)
@@ -151,17 +169,34 @@ func TestResyncBinLevels_ConcurrentLiveChangesKeepVersionsMonotonic(t *testing.T
 	if len(rows) != live+1 {
 		t.Fatalf("events = %d, want %d", len(rows), live+1)
 	}
-	resyncs := 0
+	resyncs, picked := 0, 0
+	prev := live
 	for i, r := range rows {
 		if r.Data.Version != int64(i+1) {
 			t.Fatalf("event %d has version %d: versions must rise 1..%d in outbox order", i, r.Data.Version, live+1)
 		}
+		if r.Data.OnHand > prev {
+			t.Fatalf("event %d (version %d) carries on_hand %d above the previous %d: a higher version must never carry an older level", i, r.Data.Version, r.Data.OnHand, prev)
+		}
+		prev = r.Data.OnHand
 		if r.Data.Reason == "RESYNC" {
 			resyncs++
+			continue
+		}
+		picked++
+		if r.Data.OnHand != live-picked {
+			t.Fatalf("live event %d carries on_hand %d, want %d (the level after %d picks)", i, r.Data.OnHand, live-picked, picked)
 		}
 	}
 	if resyncs != 1 {
 		t.Fatalf("RESYNC events = %d, want 1", resyncs)
+	}
+	var final int
+	if err := pool.QueryRow(context.Background(), `SELECT COALESCE(SUM(quantity), 0) FROM stock_units WHERE bin_id = $1 AND sku = 'SKU-REL'`, pgRelFrom.String()).Scan(&final); err != nil {
+		t.Fatalf("final sum: %v", err)
+	}
+	if last := rows[len(rows)-1].Data.OnHand; last != final {
+		t.Fatalf("last event carries on_hand %d, want the final level %d", last, final)
 	}
 }
 
