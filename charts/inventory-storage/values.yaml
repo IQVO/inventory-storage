@@ -208,6 +208,12 @@ config:
   idempotencyKeyTtl: "24h"
   outboxRetention: "168h"
   orderPickProgressRetention: "720h"
+  # Opt-in startup bin level resync (ADR 0056); BIN_LEVEL_RESYNC_ON_START.
+  # true re-emits BinStockLevelChanged (reason RESYNC) for every stocked
+  # (bin, sku, owner) in the background at each start, capped at 50000 pairs
+  # (ERROR past the cap). Off by default: the operator one-shot is
+  # `./inventory resync-bin-levels [--site <site>]`.
+  binLevelResyncOnStart: false
   # All four consumers ALWAYS run and each needs a stable, non-empty consumer
   # group id (a restarted pod resumes from its committed offsets); an empty
   # id is refused at render. The two *Mode keys accept only "kafka" (or

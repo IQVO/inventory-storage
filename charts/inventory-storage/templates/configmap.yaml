@@ -18,6 +18,7 @@ data:
   IDEMPOTENCY_KEY_TTL: {{ .Values.config.idempotencyKeyTtl | quote }}
   OUTBOX_RETENTION: {{ .Values.config.outboxRetention | quote }}
   ORDER_PICK_PROGRESS_RETENTION: {{ .Values.config.orderPickProgressRetention | quote }}
+  BIN_LEVEL_RESYNC_ON_START: {{ .Values.config.binLevelResyncOnStart | quote }}
   ENVIRONMENT: {{ .Values.environment | quote }}
   {{- if .Values.otel.enabled }}
   OTEL_EXPORTER_OTLP_ENDPOINT: {{ .Values.otel.endpoint | quote }}
