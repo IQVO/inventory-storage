@@ -164,7 +164,21 @@ type cycleCountRequest struct {
 	CountedQuantity *int64 `json:"countedQuantity"`
 	// Lines is the optional per-SKU breakdown (ADR 0057): it must add up to
 	// countedQuantity, and names the stock of an overage.
-	Lines []cycleCountLineRequest `json:"lines"`
+	// An explicit null is a malformed body (the schema does not declare it nullable).
+	Lines countLinesField `json:"lines"`
+}
+
+// countLinesField is the optional breakdown of a cycle count: absent is nil, a
+// JSON null is a malformed body.
+type countLinesField []cycleCountLineRequest
+
+var errCountLinesNotArray = errors.New("lines must be an array")
+
+func (c *countLinesField) UnmarshalJSON(b []byte) error {
+	if bytes.Equal(bytes.TrimSpace(b), []byte("null")) {
+		return errCountLinesNotArray
+	}
+	return json.Unmarshal(b, (*[]cycleCountLineRequest)(c))
 }
 
 type cycleCountLineRequest struct {

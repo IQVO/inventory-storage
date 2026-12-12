@@ -108,7 +108,8 @@ func countOverageStatus(err error) (int, bool) {
 		errors.Is(err, stock.ErrOverageSKUMismatch),
 		errors.Is(err, stock.ErrOverageNoteTooLong),
 		errors.Is(err, usecases.ErrCountLinesMismatch),
-		errors.Is(err, usecases.ErrDuplicateCountLine):
+		errors.Is(err, usecases.ErrDuplicateCountLine),
+		errors.Is(err, usecases.ErrCountQuantityTooLarge):
 		return http.StatusUnprocessableEntity, true
 	case errors.Is(err, stock.ErrCountOverageClosed),
 		errors.Is(err, usecases.ErrBinSiteUnknown):
@@ -161,6 +162,7 @@ func countOverageProblems() []problemEntry {
 		{stock.ErrOverageNoteTooLong, problemInfo{"overage-note-too-long", "The decision note is too long", classFinal}},
 		{usecases.ErrCountLinesMismatch, problemInfo{"count-lines-mismatch", "Count lines must add up to the counted quantity", classFinal}},
 		{usecases.ErrDuplicateCountLine, problemInfo{"duplicate-count-line", "Count lines must not repeat a SKU and owner", classFinal}},
+		{usecases.ErrCountQuantityTooLarge, problemInfo{"count-quantity-too-large", "The surplus found is larger than the ledger can book", classFinal}},
 		{stock.ErrCountOverageClosed, problemInfo{"count-overage-closed", "Count overage already has a final decision", classRetryable}},
 		{usecases.ErrBinSiteUnknown, problemInfo{"bin-site-unknown", "The bin has no known site to book stock into", classRetryable}},
 	}

@@ -1374,7 +1374,9 @@ paths:
           description: >-
             countedQuantity (or a line's counted) present but negative, or the
             `lines` do not add up to countedQuantity (count-lines-mismatch) or
-            repeat a (sku, ownerRef) (duplicate-count-line).
+            repeat a (sku, ownerRef) (duplicate-count-line), or the surplus is
+            larger than the 32-bit quantity the ledger books
+            (count-quantity-too-large).
           content:
             application/problem+json:
               schema:
@@ -4728,9 +4730,13 @@ components:
       properties:
         sku:
           type: string
+          minLength: 1
+          pattern: '\S'
           example: SKU-1
         ownerRef:
           type: string
+          maxLength: 64
+          pattern: '^[A-Za-z0-9._-]*$'
           description: Owner of the counted stock; absent for fleet-owned stock.
         counted:
           type: integer

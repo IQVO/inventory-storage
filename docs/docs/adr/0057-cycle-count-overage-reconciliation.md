@@ -51,7 +51,7 @@ Alternatives weighed:
 1. **The count may carry a per-SKU breakdown.** `POST /bins/{binId}/cycle-counts` accepts optional
    `lines[{sku, ownerRef?, counted}]`. Absent lines: the request and the behaviour are unchanged (one bin-wide
    quantity). Present lines must add up to `countedQuantity` (422 `count-lines-mismatch`) and repeat no
-   `(sku, ownerRef)` (422 `duplicate-count-line`); both are refused before anything is read.
+   `(sku, ownerRef)` (422 `duplicate-count-line`); both are refused before anything is read. A surplus beyond 32 bits is refused with 422 `count-quantity-too-large` rather than overflowing the ledger.
 2. **A new aggregate `CountOverage`** (`internal/domain/stock/count_overage.go`), states `OPEN`, `APPROVED`,
    `REJECTED`, with an optimistic version (ADR 0019). It holds the count it came from (`count_id`), the bin, the
    quantity, the SKU and owner when the breakdown named them (**empty otherwise**) and, once decided, the decision

@@ -154,7 +154,7 @@ func (s *Server) handleRunCycleCount(w http.ResponseWriter, r *http.Request) {
 
 // countLines converts the optional per-SKU breakdown of a cycle count. On a bad
 // line it has already written the problem and reports ok == false.
-func countLines(w http.ResponseWriter, r *http.Request, in []cycleCountLineRequest) (lines []usecases.CountLine, ok bool) {
+func countLines(w http.ResponseWriter, r *http.Request, in countLinesField) (lines []usecases.CountLine, ok bool) {
 	for _, l := range in {
 		sku, err := shared.NewSKU(l.SKU)
 		if err != nil {

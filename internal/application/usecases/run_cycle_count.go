@@ -2,6 +2,7 @@ package usecases
 
 import (
 	"context"
+	"math"
 	"time"
 
 	"github.com/claudioed/inventory-storage/internal/application/ports"
@@ -90,6 +91,11 @@ func (uc *RunCycleCount) ExecuteWithLines(ctx context.Context, binID shared.BinI
 func (uc *RunCycleCount) settle(ctx context.Context, now time.Time, binID shared.BinId, countedQty, systemQty shared.Quantity, locatable []*stock.StockUnit, lines []CountLine) (CycleCountResult, error) {
 	if countedQty == systemQty {
 		return uc.complete(ctx, now, binID, countedQty, systemQty, false)
+	}
+	// Refused before anything is published: the surplus must fit the 32-bit
+	// quantity the ledger books once approved.
+	if uc.Overages != nil && countedQty.GreaterThan(systemQty) && countedQty.Int()-systemQty.Int() > math.MaxInt32 {
+		return CycleCountResult{}, ErrCountQuantityTooLarge
 	}
 	if err := uc.Events.Publish(ctx, shared.NewDiscrepancyDetected(now, binID, countedQty, systemQty)); err != nil {
 		return CycleCountResult{}, err

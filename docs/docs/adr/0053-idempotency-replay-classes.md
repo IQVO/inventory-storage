@@ -114,6 +114,7 @@ question so that no problem type is unclassified. One problem type has one class
 | `dependency-unavailable` | 503 | RETRYABLE | A 503 is a 5xx: never stored (`/readyz`). |
 | `dot-hazard-class-not-applicable` | 400 | FINAL | Validation of the request's own fields or parameters: a function of the request alone. |
 | `duplicate-count-line` | 422 | FINAL | Two `lines` of one cycle count with the same sku and owner: a function of the request alone. |
+| `count-quantity-too-large` | 422 | FINAL | A cycle count whose surplus exceeds the 32-bit quantity the ledger books: a function of the request and the recorded stock (ADR 0057). |
 | `duplicate-handling-tag` | 400 | FINAL | Validation of the request's own fields or parameters: a function of the request alone. |
 | `empty-bin-id` | 400 | FINAL | Validation of the request's own fields or parameters: a function of the request alone. |
 | `empty-site-id` | 400 | FINAL | Validation of the request's own fields or parameters: a function of the request alone. |

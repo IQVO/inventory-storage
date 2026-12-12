@@ -152,6 +152,8 @@ func TestCycleCountEndpoint_LineProblems(t *testing.T) {
 		"line without counted": {`{"countedQuantity":10,"lines":[{"sku":"SKU-1"}]}`, 400, "count-line-counted-required"},
 		"line without sku":     {`{"countedQuantity":10,"lines":[{"counted":10}]}`, 400, "empty-sku"},
 		"bad owner":            {`{"countedQuantity":10,"lines":[{"sku":"SKU-1","ownerRef":"bad owner!","counted":10}]}`, 400, "invalid-owner-ref"},
+		"null lines":           {`{"countedQuantity":10,"lines":null}`, 400, "malformed-request-body"},
+		"surplus beyond int32": {`{"countedQuantity":3000000000}`, 422, "count-quantity-too-large"},
 		"negative line":        {`{"countedQuantity":10,"lines":[{"sku":"SKU-1","counted":-1}]}`, 422, "negative-quantity"},
 	}
 	for name, tc := range cases {

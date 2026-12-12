@@ -3,6 +3,7 @@ package usecases_test
 import (
 	"context"
 	"errors"
+	"math"
 	"strings"
 	"testing"
 
@@ -779,5 +780,22 @@ func TestListCountOverages_Get(t *testing.T) {
 	w.list.Overages = failingFindOverages{w.Overages}
 	if _, err := w.list.Get(context.Background(), o.ID()); !errors.Is(err, errFake) {
 		t.Fatalf("repo failure = %v", err)
+	}
+}
+
+func TestRunCycleCount_SurplusBeyondInt32IsRefusedAndNothingIsRecorded(t *testing.T) {
+	w := newOverageWorld(t)
+	w.stowLoose(t, "SKU-1", 10, "")
+
+	_, err := w.count.Execute(context.Background(), ovBin, shared.Quantity(10+math.MaxInt32+1))
+	if !errors.Is(err, usecases.ErrCountQuantityTooLarge) {
+		t.Fatalf("err = %v, want ErrCountQuantityTooLarge", err)
+	}
+	if all, _ := w.Overages.List(context.Background(), stock.OverageQuery{}); len(all) != 0 || w.named("CycleCountCompleted") != 0 {
+		t.Fatalf("a refused count left %d overages, %d completions", len(all), w.named("CycleCountCompleted"))
+	}
+	// The largest surplus that fits is recorded.
+	if _, err := w.count.Execute(context.Background(), ovBin, shared.Quantity(10+math.MaxInt32)); err != nil {
+		t.Fatalf("a surplus of MaxInt32 must be recorded: %v", err)
 	}
 }

@@ -23,6 +23,9 @@ var (
 	// ErrDuplicateCountLine: two lines of one cycle count name the same sku
 	// and owner (ADR 0057).
 	ErrDuplicateCountLine = errors.New("count lines must not repeat a sku and owner")
+	// ErrCountQuantityTooLarge: the surplus of a count does not fit the
+	// 32-bit quantity the ledger books (ADR 0057).
+	ErrCountQuantityTooLarge = errors.New("count surplus exceeds the maximum bookable quantity")
 	// ErrBinSiteUnknown: the bin has no recorded site and its id is not a
 	// facility-layout location code, so stock cannot be booked into it with a
 	// site custody fact (ADR 0057).
