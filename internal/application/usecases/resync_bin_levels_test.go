@@ -232,3 +232,28 @@ func TestResyncBinLevels_StopsBetweenBatchesWhenCancelled(t *testing.T) {
 		t.Fatalf("a cancelled run emitted %d events", n)
 	}
 }
+
+// A pair that published a non-zero level and later went to zero must be
+// re-emitted at 0: a consumer that lost the zero event (retention, a reset
+// group, a rebuilt read model) otherwise keeps the stale level forever.
+func TestResyncBinLevels_ReEmitsAPairThatWentToZeroAtZero(t *testing.T) {
+	e := newLevelEnv(t)
+	e.stow(t, "SKU-Z", lvBinA, 4) // live STOW: on_hand 4, version 1
+	units, err := e.Stock.FindByBin(context.Background(), lvBinA)
+	if err != nil || len(units) == 0 {
+		t.Fatalf("find units: %v %d", err, len(units))
+	}
+	for _, u := range units { // the level drops to 0; the consumer lost that event
+		held := stock.RehydrateStockUnit(u.ID(), u.SKU(), u.BinID(), u.Quantity(), 0, stock.StateHeld, 1)
+		if err := e.Stock.Save(context.Background(), held); err != nil {
+			t.Fatalf("save: %v", err)
+		}
+	}
+	if _, err := resyncUC(e, nil, 0).Execute(context.Background(), usecases.ResyncBinLevelsCommand{}); err != nil {
+		t.Fatalf("resync: %v", err)
+	}
+	got := resyncEvents(e)
+	if len(got) != 1 || got[0].OnHand.Int() != 0 || got[0].Version != 2 || got[0].Reason != shared.BinLevelResync {
+		t.Fatalf("RESYNC events = %+v; want one level on_hand 0 at version 2", got)
+	}
+}

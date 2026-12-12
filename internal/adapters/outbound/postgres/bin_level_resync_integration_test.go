@@ -163,3 +163,32 @@ func TestResyncBinLevels_ConcurrentLiveChangesKeepVersionsMonotonic(t *testing.T
 		t.Fatalf("RESYNC events = %d, want 1", resyncs)
 	}
 }
+
+// A pair that published a level and then went to zero is re-emitted at 0 at
+// the next version; a pair that never published and holds nothing is not.
+func TestResyncBinLevels_ReEmitsAPairThatWentToZeroAtZero(t *testing.T) {
+	pool := outboxDB(t)
+	seedRelocationWorld(t, pool) // pgRelFrom: 10 x SKU-REL
+	insertUnit(t, pool, "su-never", "SKU-NEVER", pgRelTo, 0, "AVAILABLE", "")
+	ctx := context.Background()
+	em := levelEmitter(pool, outboundkafka.NewPublisher(nil, nil))
+	if err := em.Atomically(ctx, postgres.NewUnitOfWork(pool), func(ctx context.Context) error {
+		return em.Track(ctx, shared.BinLevelPick, pgRelFrom, "SKU-REL")
+	}); err != nil {
+		t.Fatalf("live pick: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE stock_units SET quantity = 0 WHERE bin_id = $1 AND sku = 'SKU-REL'`, pgRelFrom.String()); err != nil {
+		t.Fatalf("empty the pair: %v", err)
+	}
+	res, err := resyncUseCase(pool, 500).Execute(ctx, usecases.ResyncBinLevelsCommand{})
+	if err != nil {
+		t.Fatalf("resync: %v", err)
+	}
+	rows := levelRows(t, pool)
+	if res.Emitted != 1 || len(rows) != 2 {
+		t.Fatalf("result = %+v, rows = %+v; want one RESYNC after the live PICK", res, rows)
+	}
+	if r := rows[1]; r.Data.Reason != "RESYNC" || r.Data.OnHand != 0 || r.Data.Version != rows[0].Data.Version+1 || r.Key != pgRelFrom.String()+":SKU-REL" {
+		t.Fatalf("resync row = %+v; want RESYNC on_hand 0 at version %d", r, rows[0].Data.Version+1)
+	}
+}
