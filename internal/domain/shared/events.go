@@ -196,6 +196,10 @@ const (
 	// BinLevelUnlocated: reserved on the wire for an unlocated receive; this
 	// service has no receive path that names a bin, so it is never emitted.
 	BinLevelUnlocated BinLevelReason = "UNLOCATED"
+	// BinLevelResync: nothing moved; ResyncBinLevels re-emitted the current
+	// level of a stocked (bin, sku, owner) so a consumer that never saw it
+	// learns it (ADR 0056).
+	BinLevelResync BinLevelReason = "RESYNC"
 )
 
 // BinStockLevelChanged: the absolute stock level of one SKU in one bin after a

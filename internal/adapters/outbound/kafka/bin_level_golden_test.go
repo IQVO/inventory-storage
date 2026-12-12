@@ -57,6 +57,7 @@ func TestGolden_Integration_BinStockLevelChanged_ZeroLevelsAndEveryReason(t *tes
 	for _, reason := range []shared.BinLevelReason{
 		shared.BinLevelStow, shared.BinLevelPick, shared.BinLevelRelocate, shared.BinLevelReplenishment,
 		shared.BinLevelCount, shared.BinLevelReserve, shared.BinLevelRevoke, shared.BinLevelUnlocated,
+		shared.BinLevelResync,
 	} {
 		ev := shared.NewBinStockLevelChanged(goldenAt, "WH1", mustBin(t, "BIN-A"), mustSKU(t, "SKU-9"), 0, 0, 1, reason)
 		var e struct {

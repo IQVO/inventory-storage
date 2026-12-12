@@ -5,8 +5,10 @@ package memory
 import (
 	"context"
 	"fmt"
+	"sort"
 	"sync"
 
+	"github.com/claudioed/inventory-storage/internal/application/ports"
 	"github.com/claudioed/inventory-storage/internal/domain/shared"
 	"github.com/claudioed/inventory-storage/internal/domain/stock"
 )
@@ -76,6 +78,44 @@ func (r *StockRepo) FindByBin(_ context.Context, binID shared.BinId) ([]*stock.S
 	}
 	return result, nil
 }
+
+// ListStockedPairsAfter implements ports.StockedLevelPairs with the same
+// exclusions as BinLevelLedger.Advance (UNLOCATED, REMOVED, HELD).
+func (r *StockRepo) ListStockedPairsAfter(_ context.Context, after ports.BinLevelPair, limit int) ([]ports.BinLevelPair, error) {
+	r.mu.RLock()
+	onHand := make(map[ports.BinLevelPair]int)
+	for _, u := range r.units {
+		if u.State() == stock.StateUnlocated || u.State() == stock.StateRemoved || u.State() == stock.StateHeld {
+			continue
+		}
+		onHand[ports.BinLevelPair{Bin: u.BinID(), SKU: u.SKU(), Owner: u.OwnerRef()}] += u.Quantity().Int()
+	}
+	r.mu.RUnlock()
+	pairs := make([]ports.BinLevelPair, 0, len(onHand))
+	for p, qty := range onHand {
+		if qty > 0 && pairLess(after, p) {
+			pairs = append(pairs, p)
+		}
+	}
+	sort.Slice(pairs, func(i, j int) bool { return pairLess(pairs[i], pairs[j]) })
+	if limit > 0 && len(pairs) > limit {
+		pairs = pairs[:limit]
+	}
+	return pairs, nil
+}
+
+// pairLess orders pairs by (bin, sku, owner).
+func pairLess(a, b ports.BinLevelPair) bool {
+	if a.Bin != b.Bin {
+		return a.Bin < b.Bin
+	}
+	if a.SKU != b.SKU {
+		return a.SKU < b.SKU
+	}
+	return a.Owner < b.Owner
+}
+
+var _ ports.StockedLevelPairs = (*StockRepo)(nil)
 
 func (r *StockRepo) NextID(_ context.Context) (string, error) {
 	r.mu.Lock()

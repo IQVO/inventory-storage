@@ -71,6 +71,7 @@ func TestBinLevelReasons_AreTheWireValues(t *testing.T) {
 	want := map[BinLevelReason]string{
 		BinLevelStow: "STOW", BinLevelPick: "PICK", BinLevelRelocate: "RELOCATE", BinLevelReplenishment: "REPLENISHMENT",
 		BinLevelCount: "COUNT", BinLevelReserve: "RESERVE", BinLevelRevoke: "REVOKE", BinLevelUnlocated: "UNLOCATED",
+		BinLevelResync: "RESYNC",
 	}
 	for reason, wire := range want {
 		if string(reason) != wire {
