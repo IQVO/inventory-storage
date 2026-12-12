@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -261,5 +262,52 @@ func TestBinLevelLedger_ResyncPageCanUseTheLevelPairIndex(t *testing.T) {
 	}
 	if !strings.Contains(plan, "idx_stock_units_level_pair") || !strings.Contains(plan, "Index Cond") {
 		t.Fatalf("the page does not range-scan idx_stock_units_level_pair from the cursor:\n%s", plan)
+	}
+}
+
+// The level is read AFTER the version bump (ADR 0040): a live change holds the
+// bin_sku_levels row lock with an uncommitted pick; the resync must wait for it
+// and carry the post-pick level, never the pre-pick one at a higher version.
+func TestResyncBinLevels_WaitsOnALiveLevelChangeAndCarriesItsCommittedLevel(t *testing.T) {
+	pool := outboxDB(t)
+	seedRelocationWorld(t, pool) // pgRelFrom: 10 x SKU-REL
+	ctx := context.Background()
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE stock_units SET quantity = 9 WHERE bin_id = $1 AND sku = 'SKU-REL'`, pgRelFrom.String()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO bin_sku_levels (bin_id, sku, owner_ref, version) VALUES ($1, 'SKU-REL', '', 1)
+		ON CONFLICT (bin_id, sku, owner_ref) DO UPDATE SET version = bin_sku_levels.version + 1`, pgRelFrom.String()); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := resyncUseCase(pool, 500).Execute(ctx, usecases.ResyncBinLevelsCommand{})
+		done <- err
+	}()
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		var waiting int
+		_ = pool.QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND datname = current_database()`).Scan(&waiting)
+		if waiting > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("resync never blocked on the live change's row lock")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("resync: %v", err)
+	}
+	rows := levelRows(t, pool)
+	if len(rows) != 1 || rows[0].Data.Reason != "RESYNC" || rows[0].Data.Version != 2 || rows[0].Data.OnHand != 9 {
+		t.Fatalf("rows = %+v; want one RESYNC at version 2 carrying on_hand 9 (the committed pick)", rows)
 	}
 }
