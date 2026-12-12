@@ -136,6 +136,8 @@ This service also **consumes** product-master's
 | --- | --- | --- | --- |
 | CycleCountCompleted | `com.warehouse.wms.inventory-storage.bin.CycleCountCompleted` | — | `bin_id`, `counted`, `system`, `discrepancy` |
 | **DiscrepancyDetected** | `com.warehouse.wms.inventory-storage.bin.DiscrepancyDetected` | `bin_id`, `counted`, `system` (promoted 2026-10-21, [ADR-0043](/docs/adr/0043); byte-identical to the analytics copy; key = subject = bin id; exception-management opens cases from it) | `bin_id`, `counted`, `system` |
+| **CountOverageReconciled** | `com.warehouse.wms.inventory-storage.bin.CountOverageReconciled` | `overage_id`, `bin_id`, `sku`, `quantity`, `decision` (`APPROVE`), `stock_unit_id` (an approved cycle-count overage booked as stock, [ADR-0057](/docs/adr/0057-cycle-count-overage-reconciliation); integration topic only; key = subject = bin id; no consumer yet) | — |
+| **CountOverageRejected** | `com.warehouse.wms.inventory-storage.bin.CountOverageRejected` | `overage_id`, `bin_id`, `sku` (absent when the count named none), `quantity`, `decision` (`REJECT`) (a rejected overage; nothing booked, [ADR-0057](/docs/adr/0057-cycle-count-overage-reconciliation); integration topic only; key = subject = bin id; no consumer yet) | — |
 
 ### Product entity
 

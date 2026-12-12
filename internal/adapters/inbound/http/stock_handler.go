@@ -5,6 +5,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/claudioed/inventory-storage/internal/application/usecases"
 	"github.com/claudioed/inventory-storage/internal/domain/shared"
 	"github.com/claudioed/inventory-storage/internal/domain/stock"
 )
@@ -127,18 +128,56 @@ func (s *Server) handleRunCycleCount(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	result, err := s.RunCycleCount.Execute(r.Context(), binID, countedQty)
+	lines, ok := countLines(w, r, req.Lines)
+	if !ok {
+		return
+	}
+
+	result, err := s.RunCycleCount.ExecuteWithLines(r.Context(), binID, countedQty, lines)
 	if err != nil {
 		writeError(w, r, err)
 		return
 	}
 
-	writeJSON(w, http.StatusOK, cycleCountResponse{
+	resp := cycleCountResponse{
 		BinID:       result.BinID.String(),
 		CountedQty:  result.CountedQty.Int(),
 		SystemQty:   result.SystemQty.Int(),
 		Discrepancy: result.Discrepancy,
-	})
+		CountID:     result.CountID,
+	}
+	for _, o := range result.Overages {
+		resp.Overages = append(resp.Overages, toCountOverageResponse(o))
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// countLines converts the optional per-SKU breakdown of a cycle count. On a bad
+// line it has already written the problem and reports ok == false.
+func countLines(w http.ResponseWriter, r *http.Request, in []cycleCountLineRequest) (lines []usecases.CountLine, ok bool) {
+	for _, l := range in {
+		sku, err := shared.NewSKU(l.SKU)
+		if err != nil {
+			writeError(w, r, err)
+			return nil, false
+		}
+		owner, err := shared.NewOwnerRef(l.OwnerRef)
+		if err != nil {
+			writeError(w, r, err)
+			return nil, false
+		}
+		if l.Counted == nil {
+			writeProblem(w, http.StatusBadRequest, problemCountLineCountedRequired, "every count line requires counted; an explicit 0 is a valid count", r.URL.Path)
+			return nil, false
+		}
+		counted, err := shared.NewQuantity(int(*l.Counted))
+		if err != nil {
+			writeError(w, r, err)
+			return nil, false
+		}
+		lines = append(lines, usecases.CountLine{SKU: sku, OwnerRef: owner, Counted: counted})
+	}
+	return lines, true
 }
 
 func toStockUnitResponse(u *stock.StockUnit) stockUnitResponse {

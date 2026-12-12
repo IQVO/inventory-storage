@@ -24,16 +24,17 @@ func register(slug, title string, status int, class replayClass) problemInfo {
 // depends on state, a dependency or the server itself is RETRYABLE. The one OUTCOME is the
 // quarantined destination scan, which commits the inventory exception before it is refused.
 var (
-	problemTransferIDRequired      = register("transfer-id-required", "transferId is required", http.StatusBadRequest, classFinal)
-	problemQuantityNotPositive     = register("quantity-not-positive", "quantity must be positive", http.StatusBadRequest, classFinal)
-	problemBinsRequired            = register("bins-required", "bins is required", http.StatusBadRequest, classFinal)
-	problemCountedQuantityRequired = register("counted-quantity-required", "countedQuantity is required", http.StatusBadRequest, classFinal)
-	problemCapacityRequired        = register("capacity-required", "capacity is required", http.StatusBadRequest, classFinal)
-	problemCapacityOutOfRange      = register("capacity-out-of-range", "Bin capacity is out of range", http.StatusUnprocessableEntity, classFinal)
-	problemQuantityAndCases        = register("quantity-and-cases-exclusive", "quantity and cases are mutually exclusive", http.StatusBadRequest, classFinal)
-	problemMissingDemandRef        = register("missing-demand-ref", "demandRef is required", http.StatusBadRequest, classFinal)
-	problemMissingDemandRefQuery   = register("missing-demand-ref", "demandRef query parameter is required", http.StatusBadRequest, classFinal)
-	problemInvalidLineNo           = register("invalid-line-no", "lineNo must be between 1 and 2147483647", http.StatusBadRequest, classFinal)
+	problemTransferIDRequired       = register("transfer-id-required", "transferId is required", http.StatusBadRequest, classFinal)
+	problemQuantityNotPositive      = register("quantity-not-positive", "quantity must be positive", http.StatusBadRequest, classFinal)
+	problemBinsRequired             = register("bins-required", "bins is required", http.StatusBadRequest, classFinal)
+	problemCountedQuantityRequired  = register("counted-quantity-required", "countedQuantity is required", http.StatusBadRequest, classFinal)
+	problemCapacityRequired         = register("capacity-required", "capacity is required", http.StatusBadRequest, classFinal)
+	problemCapacityOutOfRange       = register("capacity-out-of-range", "Bin capacity is out of range", http.StatusUnprocessableEntity, classFinal)
+	problemCountLineCountedRequired = register("count-line-counted-required", "every count line requires counted", http.StatusBadRequest, classFinal)
+	problemQuantityAndCases         = register("quantity-and-cases-exclusive", "quantity and cases are mutually exclusive", http.StatusBadRequest, classFinal)
+	problemMissingDemandRef         = register("missing-demand-ref", "demandRef is required", http.StatusBadRequest, classFinal)
+	problemMissingDemandRefQuery    = register("missing-demand-ref", "demandRef query parameter is required", http.StatusBadRequest, classFinal)
+	problemInvalidLineNo            = register("invalid-line-no", "lineNo must be between 1 and 2147483647", http.StatusBadRequest, classFinal)
 
 	problemMalformedJSON  = register(slugMalformedRequestBody, "The request body is not valid JSON", http.StatusBadRequest, classFinal)
 	problemMalformedQuery = register(slugMalformedRequestBody, "Malformed request body", http.StatusBadRequest, classFinal)
@@ -52,6 +53,7 @@ var (
 	// The 400 problems of the read side (collections, held-stock filters, reports): no keyed route
 	// answers them, they carry the class of the question "is it a function of the request alone".
 	problemInvalidHoldReasonFilter = register("invalid-hold-reason", "reason must be DAMAGED, QC_PENDING, SUSPECT or OTHER", http.StatusBadRequest, classFinal)
+	problemInvalidOverageState     = register("invalid-overage-state", "state must be OPEN, APPROVED or REJECTED", http.StatusBadRequest, classFinal)
 	problemInvalidOlderThanHours   = register("invalid-older-than-hours", "olderThanHours must be a non-negative integer", http.StatusBadRequest, classFinal)
 	problemInvalidLimit            = register("invalid-limit", "limit must be an integer between 1 and 500", http.StatusBadRequest, classFinal)
 	problemInvalidCursor           = register("invalid-cursor", "cursor is not a valid page token", http.StatusBadRequest, classFinal)

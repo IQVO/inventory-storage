@@ -92,6 +92,7 @@ question so that no problem type is unclassified. One problem type has one class
 | `bin-handling-unit-mismatch` | 409 | RETRYABLE | The bin's declared handling unit (`BinHandlingUnitDeclared` event) can change. |
 | `bin-not-at-site` | 409 | RETRYABLE | `relocation.ErrBinNotAtSite`: the bin's site (facility-layout; may be unset until the event arrives). |
 | `bin-not-found` | 404 | RETRYABLE | A referenced fact not known yet: bins are registered by `PUT /bins` and fed by facility-layout events, so the id can arrive later (`stow_stock.go:57`, `stow_transfer_stock.go:201`, relocation, container stow). A 404 on a referenced fact is RETRYABLE (owner rule). |
+| `bin-site-unknown` | 409 | RETRYABLE | `reconcile_count_overage.go` `destination` (ADR 0057): the bin has no recorded site and its id is not a location code; a site recorded later (facility-layout events, bin registration) lets the same approval pass. Nothing committed. |
 | `bin-wrong-site` | 409 | RETRYABLE | `stow_transfer_stock.go:204`: the bin's site custody comes from facility-layout events and can change. |
 | `bins-required` | 400 | FINAL | Validation of the request's own fields or parameters: a function of the request alone. |
 | `break-not-conserving` | 409 | RETRYABLE | `break_case.go`: the unit's quantity differs from the container's: a data discrepancy a cycle count can repair. |
@@ -105,9 +106,14 @@ question so that no problem type is unclassified. One problem type has one class
 | `container-not-stowed` | 409 | RETRYABLE | `break_case.go`: break before stow; the aggregate state not reached yet. |
 | `container-quantity-mismatch` | 409 | RETRYABLE | Raised by the container aggregate when the receiving consumer builds it; no keyed route answers it. Unsure, so RETRYABLE. |
 | `container-reserved` | 409 | RETRYABLE | `stow_container.go:139-141`, `break_case.go`: a reservation holds the case; released by revoke, confirm or expiry. |
+| `count-line-counted-required` | 400 | FINAL | Validation of the request's own fields or parameters: a function of the request alone. |
+| `count-lines-mismatch` | 422 | FINAL | The `lines` of a cycle count against its own `countedQuantity` (`cycle_count_overage.go` `validateCountLines`): a function of the request alone, answered before anything is read. |
+| `count-overage-closed` | 409 | RETRYABLE | `overage.Approve`/`Reject` on an overage already decided (`count_overage.go`, ADR 0057): depends on the overage's state, nothing committed. Terminal today but not a function of the request alone, like `held-unit-closed`: RETRYABLE. A retry under the SAME key of the decision that succeeded replays its 200; this answer reaches a decision made under another key. |
+| `count-overage-not-found` | 404 | FINAL | Ids `co-<uuid>` are minted here (`count_overage_repo.go`) and never deleted; only this service creates overages. Same condition as `held-unit-not-found`. |
 | `counted-quantity-required` | 400 | FINAL | Validation of the request's own fields or parameters: a function of the request alone. |
 | `dependency-unavailable` | 503 | RETRYABLE | A 503 is a 5xx: never stored (`/readyz`). |
 | `dot-hazard-class-not-applicable` | 400 | FINAL | Validation of the request's own fields or parameters: a function of the request alone. |
+| `duplicate-count-line` | 422 | FINAL | Two `lines` of one cycle count with the same sku and owner: a function of the request alone. |
 | `duplicate-handling-tag` | 400 | FINAL | Validation of the request's own fields or parameters: a function of the request alone. |
 | `empty-bin-id` | 400 | FINAL | Validation of the request's own fields or parameters: a function of the request alone. |
 | `empty-site-id` | 400 | FINAL | Validation of the request's own fields or parameters: a function of the request alone. |
@@ -131,6 +137,8 @@ question so that no problem type is unclassified. One problem type has one class
 | `invalid-line-no` | 400 | FINAL | Validation of the request's own fields or parameters: a function of the request alone. |
 | `invalid-lpn` | 400 | FINAL | `PUT /totes/{lpn}` with a license plate longer than 64 characters (`container.NewTote`, ADR 0054): the path alone. |
 | `invalid-older-than-hours` | 400 | FINAL | Validation of the request's own fields or parameters: a function of the request alone. |
+| `invalid-overage-decision` | 422 | FINAL | Validation of the request's own fields or parameters: a function of the request alone. |
+| `invalid-overage-state` | 400 | FINAL | Validation of the request's own fields or parameters: a function of the request alone. |
 | `invalid-owner-ref` | 400 | FINAL | Validation of the request's own fields or parameters: a function of the request alone. |
 | `invalid-relocation-reason` | 422 | FINAL | Validation of the request's own fields or parameters: a function of the request alone. |
 | `invalid-report-query` | 400 | FINAL | Validation of the request's own fields or parameters: a function of the request alone. |
@@ -141,6 +149,9 @@ question so that no problem type is unclassified. One problem type has one class
 | `negative-quantity` | 422 | FINAL | Validation of the request's own fields or parameters: a function of the request alone. |
 | `no-handling-tags` | 400 | FINAL | Validation of the request's own fields or parameters: a function of the request alone. |
 | `not-found` | 404 | FINAL | A NUL in the path: the path alone. |
+| `overage-note-too-long` | 422 | FINAL | Validation of the request's own fields or parameters: a function of the request alone. |
+| `overage-sku-mismatch` | 422 | FINAL | The approval SKU against the SKU the count recorded on the overage; the recorded SKU never changes, so the answer is a function of the request and the overage's identity. |
+| `overage-sku-required` | 422 | FINAL | An approval without a SKU on an overage whose count named none (`count_overage.go` `ResolveSKU`): a function of the request and the overage's identity; once decided the overage answers `count-overage-closed` first. |
 | `owner-mismatch` | 409 | RETRYABLE | Stock owner against the reservation owner: state of the stock unit. |
 | `product-classification-not-found` | 404 | RETRYABLE | Classifications are copied from product-master events (ADR 0034): a referenced fact an event may deliver later. Read side only today. |
 | `quantity-and-cases-exclusive` | 400 | FINAL | Validation of the request's own fields or parameters: a function of the request alone. |

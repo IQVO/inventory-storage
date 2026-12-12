@@ -69,6 +69,9 @@ type adapterSet struct {
 	// process's meter exists.
 	held        ports.HeldStockRepo
 	heldMetrics ports.HeldStockMetrics
+	// overages backs the CountOverage aggregate (ADR 0057): the surplus a
+	// cycle count found, awaiting a human decision.
+	overages ports.CountOverageRepo
 }
 
 // holdStock builds the use case that holds a received quantity out of usable
@@ -145,6 +148,7 @@ func buildRepos(ctx context.Context, databaseURL, migrationsDatabaseURL, migrati
 		bookings:            postgres.NewReceiptBookingRepo(pool),
 		packaging:           postgres.NewPackagingViewRepo(pool),
 		held:                postgres.NewHeldStockRepo(pool),
+		overages:            postgres.NewCountOverageRepo(pool),
 		// UnitOfWork brackets every use case's Save(s) + Publish(es) in
 		// one Postgres transaction (ADR 0017).
 		uow:   postgres.NewUnitOfWork(pool),

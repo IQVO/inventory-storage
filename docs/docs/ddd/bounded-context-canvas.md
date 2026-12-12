@@ -57,7 +57,7 @@ flowchart LR
         direction TB
         purpose["<b>Purpose</b><br/>The authoritative record of what is held where and how<br/>much of it is usable: bin-accurate location under chaotic<br/>stow, usable (not on-hand) quantity, and allocation as a<br/>revocable, expiring reservation."]:::card
         roles["<b>Domain roles</b><br/>- System of record (StockUnit, Bin, Reservation)<br/>- Open Host Service (REST + events)<br/>- Enforcer of every invariant on every write<br/>- Analytics data-product owner"]:::card
-        rules["<b>Business decisions it enforces</b><br/>- Chaotic stow: a stow needs both item and location scans<br/>- Reserve against usable, SKU-scoped, forward-first across bins (ADR 0050)<br/>- Reservations are revocable and expire (default 30 min),<br/>lazily<br/>- A retry of the same demandRef, sku, quantity returns the<br/>existing reservation<br/>- Cycle-count shortfall marks units Unlocated; overage is<br/>reported, never auto-reconciled<br/>- product-master owns classification; this context keeps a<br/>version-guarded local copy"]:::card
+        rules["<b>Business decisions it enforces</b><br/>- Chaotic stow: a stow needs both item and location scans<br/>- Reserve against usable, SKU-scoped, forward-first across bins (ADR 0050)<br/>- Reservations are revocable and expire (default 30 min),<br/>lazily<br/>- A retry of the same demandRef, sku, quantity returns the<br/>existing reservation<br/>- Cycle-count shortfall marks units Unlocated; overage is<br/>recorded OPEN, booked only by approval (ADR 0057)<br/>- product-master owns classification; this context keeps a<br/>version-guarded local copy"]:::card
         purpose ~~~ roles ~~~ rules
     end
     in0 -->|"cmd - REST<br/>RegisterBin, ReceiveStock,<br/>StowStock, RunCycleCount,<br/>ConfirmPick"| BC
@@ -118,7 +118,7 @@ flowchart LR
     BC ==>|"evt - Kafka<br/>warehouse.inventory.events<br/>TransferStockAllocated,<br/>TransferStockAllocationRejected,<br/>TransferReceiptStaged,<br/>TransferStockStowed"| out1
     BC ==>|"evt - Kafka<br/>warehouse.inventory.events<br/>StockRelocated"| out2
     BC ==>|"evt - Kafka<br/>warehouse.inventory.events<br/>BinStockLevelChanged,<br/>StockRelocated"| out6
-    BC ==>|"evt - Kafka<br/>warehouse.inventory.events<br/>DiscrepancyDetected,<br/>ItemUnlocated (ADR 0043)"| out7
+    BC ==>|"evt - Kafka<br/>warehouse.inventory.events<br/>DiscrepancyDetected,<br/>ItemUnlocated (ADR 0043),<br/>CountOverageReconciled/Rejected (ADR 0057)"| out7
     BC ==>|"evt - Kafka<br/>warehouse.inventory.events<br/>ItemStowed (ADR 0043,<br/>no consumer yet)"| out8
     BC -.->|"qry - REST (http mode)<br/>location classification"| out3
     BC ==>|"evt - Kafka<br/>warehouse.inventory.analytics<br/>StockReceived, ItemStowed,<br/>ItemUnlocated, StockReserved,<br/>StockPicked,<br/>ReservationExpired,<br/>ReservationRevoked,<br/>CycleCountCompleted,<br/>DiscrepancyDetected"| out4
@@ -242,7 +242,8 @@ The terms that carry the model:
 | **Usable inventory** | On-hand minus reserved minus unlocated/removed — what constrains release. |
 | **Reservation** | A revocable, expiring claim against usable, with allocations and pick locations. |
 | **Revoke / Expire / Confirm pick** | The three ways a reservation is resolved. |
-| **Cycle count** | Verifying a bin; shortfall marks units Unlocated, overage is reported. |
+| **Cycle count** | Verifying a bin; shortfall marks units Unlocated, overage is recorded as an OPEN CountOverage. |
+| **CountOverage** | A surplus a count found, a claim awaiting a decision: APPROVE books a loose stock unit, REJECT books nothing (ADR 0057). |
 | **ProductClassification** | SKU handling master data: handling tags, temperature class, DOT hazard class — a local copy of product-master's, not authored here. |
 | **Demand reference** | The caller's opaque order+line key; replay-guard and lookup key. |
 
@@ -254,7 +255,7 @@ The terms that carry the model:
 | Reserve against **usable**, SKU-scoped and forward-first across bins (pick face before reserve, then a total order); never bin-scoped. | ADR 0003, ADR 0050, `allocation.Order`, `ReserveStock.allocate` |
 | Reservations are revocable and expire after a timeout (default 30 min); expiry is lazy, on the next read. | ADR 0003, `DefaultReservationTimeout`, `expireIfDue` |
 | A retry for the same `(demandRef, sku, quantity)` returns the existing ACTIVE reservation. | `isReplayOf` |
-| Cycle-count shortfall marks whole units Unlocated; overage is reported, never auto-reconciled. | `RunCycleCount` |
+| Cycle-count shortfall marks whole units Unlocated; an overage is recorded as an OPEN CountOverage and booked only by an explicit approval that names the SKU. | `RunCycleCount`, `ReconcileCountOverage`, ADR 0057 |
 | product-master owns product classification; this context keeps a version-guarded local copy and has no classification route (stage E removed `PUT` and `GET /products/{sku}/classification`). Placement rules are fail-open for unclassified SKUs and unknown bins, fail-closed only when a classified SKU's lookup fails. | ADR 0009, [ADR 0034](/docs/adr/0034) |
 | DOT segregation uses a 9 × 9 class-level matrix with four documented simplifications. | ADR 0010, `product.Incompatible` |
 | Bins are registered declaratively over REST; registration raises no event. | ADR 0025 |

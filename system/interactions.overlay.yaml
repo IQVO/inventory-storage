@@ -9,7 +9,8 @@
 # Everything else leaves as event.publish through the transactional outbox
 # (ADR 0017), on warehouse.inventory.events and its analytics copy
 # warehouse.inventory.analytics. The MCP tool and the A2A skill revoke_reservation
-# both drive RevokeReservation; every other MCP tool / A2A skill is a read.
+# both drive RevokeReservation, and reconcile_count_overage (ADR 0057) drives
+# ReconcileCountOverage; every other MCP tool / A2A skill is a read.
 # LocationRecorded is raised in-process and is on no channel of apis/asyncapi.yaml.
 apiVersion: warehouse/interactions/v1
 application: ../application.yaml
@@ -734,6 +735,61 @@ interactions:
       triggers:
         - { kind: api, via: rest, ref: decideHeldDisposition, actor: human:inventory-controller }
       purpose: "Announce the disposition decided for a held unit (RELEASE, RETURN_TO_VENDOR, SCRAP or REWORK)."
+      criticality: best-effort
+      onFailure: outbox-retry
+  # --- ReconcileCountOverage
+  - id: reconcile-count-overage-publish-count-overage-reconciled
+    technology: event.publish
+    operation:
+      asset: inventory-storage/asyncapi
+      id: consumeInventoryStorageEvents
+      effect: write
+      event: { channel: warehouse.inventory.events, type: com.warehouse.wms.inventory-storage.bin.CountOverageReconciled }
+    business:
+      capability: inventory.cycle-count
+      process: count-overage-reconciliation
+      useCase: ReconcileCountOverage
+      triggers:
+        - { kind: api, via: rest, ref: decideCountOverage, actor: human:inventory-controller }
+        - { kind: api, via: mcp, ref: reconcile_count_overage, actor: agent:mcp-client }
+        - { kind: api, via: a2a, ref: reconcile_count_overage, actor: agent:a2a-client }
+      purpose: "Announce that a cycle-count overage was approved and booked as a stock unit in the counted bin (no consumer yet)."
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: reconcile-count-overage-publish-count-overage-rejected
+    technology: event.publish
+    operation:
+      asset: inventory-storage/asyncapi
+      id: consumeInventoryStorageEvents
+      effect: write
+      event: { channel: warehouse.inventory.events, type: com.warehouse.wms.inventory-storage.bin.CountOverageRejected }
+    business:
+      capability: inventory.cycle-count
+      process: count-overage-reconciliation
+      useCase: ReconcileCountOverage
+      triggers:
+        - { kind: api, via: rest, ref: decideCountOverage, actor: human:inventory-controller }
+        - { kind: api, via: mcp, ref: reconcile_count_overage, actor: agent:mcp-client }
+        - { kind: api, via: a2a, ref: reconcile_count_overage, actor: agent:a2a-client }
+      purpose: "Announce that a cycle-count overage was rejected and nothing was booked (no consumer yet)."
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: reconcile-count-overage-publish-bin-stock-level-changed
+    technology: event.publish
+    operation:
+      asset: inventory-storage/asyncapi
+      id: consumeInventoryStorageEvents
+      effect: write
+      event: { channel: warehouse.inventory.events, type: com.warehouse.wms.inventory-storage.stock.BinStockLevelChanged }
+    business:
+      capability: inventory.cycle-count
+      process: count-overage-reconciliation
+      useCase: ReconcileCountOverage
+      triggers:
+        - { kind: api, via: rest, ref: decideCountOverage, actor: human:inventory-controller }
+        - { kind: api, via: mcp, ref: reconcile_count_overage, actor: agent:mcp-client }
+        - { kind: api, via: a2a, ref: reconcile_count_overage, actor: agent:a2a-client }
+      purpose: "Announce the final absolute on-hand and reserved level of a (bin, SKU) after an approved overage was booked (reason COUNT)."
       criticality: best-effort
       onFailure: outbox-retry
   # --- ReceiveStock

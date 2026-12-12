@@ -93,6 +93,9 @@ type world struct {
 
 	// totes holds the tote wiring (features_totes_test.go, ADR 0054).
 	totes toteWorld
+
+	// overage holds the count-overage wiring (features_overage_test.go, ADR 0057).
+	overage overageWorld
 }
 
 // start builds the composition root the way cmd/inventory does, but with the
@@ -130,6 +133,7 @@ func (w *world) start() {
 	w.wireContainers(s, reservationRepo)
 	w.wireRules(s)
 	w.wireTotes(s)
+	w.wireOverages(s)
 	w.status = 0
 	w.body = nil
 	w.headers = nil
@@ -749,4 +753,5 @@ func InitializeScenario(sc *godog.ScenarioContext) {
 	w.registerRuleSteps(sc)
 	w.registerToteSteps(sc)
 	w.registerToteFieldSteps(sc)
+	w.registerOverageSteps(sc)
 }

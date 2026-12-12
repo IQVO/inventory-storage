@@ -1,0 +1,72 @@
+---
+id: decide-count-overage
+title: "Approve or reject a cycle-count overage"
+description: "The decision that settles an overage (ADR 0057), mirroring the held-stock disposition (ADR 0052). APPROVE books the surplus as a loose stock unit in the counted bin under the rules of a stow: the bin must exist, have a known site and room for the quantity and accept loose stock, and the SKU must pass the hazmat placement and DOT segregation checks. Supply `sku` when the count named none. It emits `CountOverageReconciled` and `BinStockLevelChanged` (reason COUNT). REJECT books nothing and emits `CountOverageRejected`. The decision, the bin and unit writes and the events are one transaction: a refusal leaves the overage OPEN. An overage that already has a decision is 409 `count-overage-closed`."
+sidebar_label: "Approve or reject a cycle-count overage"
+hide_title: true
+hide_table_of_contents: true
+api: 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
+sidebar_class_name: "post api-method"
+info_path: docs/api-reference/rest/inventory-storage-api
+custom_edit_url: null
+hide_send_button: true
+---
+
+import MethodEndpoint from "@theme/ApiExplorer/MethodEndpoint";
+import ParamsDetails from "@theme/ParamsDetails";
+import RequestSchema from "@theme/RequestSchema";
+import StatusCodes from "@theme/StatusCodes";
+import OperationTabs from "@theme/OperationTabs";
+import TabItem from "@theme/TabItem";
+import Heading from "@theme/Heading";
+import Translate from "@docusaurus/Translate";
+
+<Heading
+  as={"h1"}
+  className={"openapi__heading"}
+  children={"Approve or reject a cycle-count overage"}
+>
+</Heading>
+
+<MethodEndpoint
+  method={"post"}
+  path={"/count-overages/{id}/decisions"}
+  context={"endpoint"}
+>
+  
+</MethodEndpoint>
+
+
+
+The decision that settles an overage (ADR 0057), mirroring the held-stock disposition (ADR 0052). APPROVE books the surplus as a loose stock unit in the counted bin under the rules of a stow: the bin must exist, have a known site and room for the quantity and accept loose stock, and the SKU must pass the hazmat placement and DOT segregation checks. Supply `sku` when the count named none. It emits `CountOverageReconciled` and `BinStockLevelChanged` (reason COUNT). REJECT books nothing and emits `CountOverageRejected`. The decision, the bin and unit writes and the events are one transaction: a refusal leaves the overage OPEN. An overage that already has a decision is 409 `count-overage-closed`.
+
+Behind the Idempotency-Key middleware like the other creating POSTs (ADR 0018).
+
+<Heading
+  id={"request"}
+  as={"h2"}
+  className={"openapi-tabs__heading"}
+>
+  <Translate id="theme.openapi.request.title">Request</Translate>
+</Heading>
+
+<ParamsDetails
+  {...require("./decide-count-overage.ParamsDetails.json")}
+>
+  
+</ParamsDetails>
+
+<RequestSchema
+  {...require("./decide-count-overage.RequestSchema.json")}
+>
+  
+</RequestSchema>
+
+<StatusCodes
+  {...require("./decide-count-overage.StatusCodes.json")}
+>
+  
+</StatusCodes>
+
+
+      
