@@ -58,20 +58,9 @@ func (l *BinLevelLedger) Advance(ctx context.Context, bin shared.BinId, sku shar
 
 var _ ports.BinLevelLedger = (*BinLevelLedger)(nil)
 
-// ListLevelPairsAfter implements ports.LevelPairs (ADR 0056): a keyset over
-// the union of the stocked (bin, sku, owner) groups of stock_units (the SAME
-// exclusions as Advance's level read, quantity sum above zero) and every pair
-// that already has a version row in bin_sku_levels, so a pair that published
-// a level and went to zero is re-emitted at 0. The row comparison against the
-// cursor is on the distinct key, so a page never repeats or skips a pair.
-//
-// Both branches take the cursor and the limit themselves, so each is an index
-// range scan from the cursor (idx_stock_units_level_pair on the expression
-// key, the bin_sku_levels primary key) that stops after limit pairs; the
-// first limit pairs of the union are among the first limit of each branch.
-func (l *BinLevelLedger) ListLevelPairsAfter(ctx context.Context, after shared.BinLevelPair, limit int) ([]shared.BinLevelPair, error) {
-	q := querierFrom(ctx, l.pool)
-	rows, err := q.Query(ctx, `
+// levelPairsPageQuery is one resync page: $1..$3 the excluded states, $4..$6
+// the cursor pair, $7 the limit.
+const levelPairsPageQuery = `
 		SELECT bin_id, sku, owner FROM (
 			(SELECT bin_id, sku, COALESCE(owner_ref, '') AS owner
 			FROM stock_units
@@ -89,7 +78,22 @@ func (l *BinLevelLedger) ListLevelPairsAfter(ctx context.Context, after shared.B
 		) p
 		ORDER BY bin_id, sku, owner
 		LIMIT $7
-	`, string(stock.StateUnlocated), string(stock.StateRemoved), string(stock.StateHeld),
+`
+
+// ListLevelPairsAfter implements ports.LevelPairs (ADR 0056): a keyset over
+// the union of the stocked (bin, sku, owner) groups of stock_units (the SAME
+// exclusions as Advance's level read, quantity sum above zero) and every pair
+// that already has a version row in bin_sku_levels, so a pair that published
+// a level and went to zero is re-emitted at 0. The row comparison against the
+// cursor is on the distinct key, so a page never repeats or skips a pair.
+//
+// Both branches take the cursor and the limit themselves, so each is an index
+// range scan from the cursor (idx_stock_units_level_pair on the expression
+// key, the bin_sku_levels primary key) that stops after limit pairs; the
+// first limit pairs of the union are among the first limit of each branch.
+func (l *BinLevelLedger) ListLevelPairsAfter(ctx context.Context, after shared.BinLevelPair, limit int) ([]shared.BinLevelPair, error) {
+	q := querierFrom(ctx, l.pool)
+	rows, err := q.Query(ctx, levelPairsPageQuery, string(stock.StateUnlocated), string(stock.StateRemoved), string(stock.StateHeld),
 		after.Bin.String(), after.SKU.String(), after.Owner.String(), limit)
 	if err != nil {
 		return nil, fmt.Errorf("postgres: list level pairs: %w", err)
@@ -99,7 +103,7 @@ func (l *BinLevelLedger) ListLevelPairsAfter(ctx context.Context, after shared.B
 	for rows.Next() {
 		var bin, sku, owner string
 		if err := rows.Scan(&bin, &sku, &owner); err != nil {
-			return nil, fmt.Errorf("postgres: scan stocked level pair: %w", err)
+			return nil, fmt.Errorf("postgres: scan level pair: %w", err)
 		}
 		pairs = append(pairs, shared.BinLevelPair{Bin: shared.BinId(bin), SKU: shared.SKU(sku), Owner: shared.OwnerRef(owner)})
 	}

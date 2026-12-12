@@ -231,8 +231,9 @@ func TestResyncBinLevels_ReEmitsAPairThatWentToZeroAtZero(t *testing.T) {
 	}
 }
 
-// The stock_units branch of a resync page can start at the cursor through
-// idx_stock_units_level_pair instead of aggregating the whole table.
+// The stock_units branch of the production resync page (the exact query
+// ListLevelPairsAfter runs, with its real arguments) starts at the cursor
+// through idx_stock_units_level_pair instead of aggregating the whole table.
 func TestBinLevelLedger_ResyncPageCanUseTheLevelPairIndex(t *testing.T) {
 	pool := outboxDB(t)
 	ctx := context.Background()
@@ -244,10 +245,8 @@ func TestBinLevelLedger_ResyncPageCanUseTheLevelPairIndex(t *testing.T) {
 	if _, err := tx.Exec(ctx, `SET LOCAL enable_seqscan = off`); err != nil {
 		t.Fatalf("set: %v", err)
 	}
-	rows, err := tx.Query(ctx, `EXPLAIN SELECT bin_id, sku, COALESCE(owner_ref, '') FROM stock_units
-		WHERE state NOT IN ('UNLOCATED', 'REMOVED', 'HELD') AND (bin_id, sku, COALESCE(owner_ref, '')) > ('A', 'B', '')
-		GROUP BY bin_id, sku, COALESCE(owner_ref, '') HAVING SUM(quantity) > 0
-		ORDER BY bin_id, sku, COALESCE(owner_ref, '') LIMIT 500`)
+	rows, err := tx.Query(ctx, "EXPLAIN "+postgres.LevelPairsPageQuery,
+		string(stock.StateUnlocated), string(stock.StateRemoved), string(stock.StateHeld), "A", "B", "", 500)
 	if err != nil {
 		t.Fatalf("explain: %v", err)
 	}
