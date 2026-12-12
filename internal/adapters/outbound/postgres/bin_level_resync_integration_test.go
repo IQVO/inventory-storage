@@ -5,6 +5,7 @@ package postgres_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 
@@ -226,5 +227,39 @@ func TestResyncBinLevels_ReEmitsAPairThatWentToZeroAtZero(t *testing.T) {
 	}
 	if r := rows[1]; r.Data.Reason != "RESYNC" || r.Data.OnHand != 0 || r.Data.Version != rows[0].Data.Version+1 || r.Key != pgRelFrom.String()+":SKU-REL" {
 		t.Fatalf("resync row = %+v; want RESYNC on_hand 0 at version %d", r, rows[0].Data.Version+1)
+	}
+}
+
+// The stock_units branch of a resync page can start at the cursor through
+// idx_stock_units_level_pair instead of aggregating the whole table.
+func TestBinLevelLedger_ResyncPageCanUseTheLevelPairIndex(t *testing.T) {
+	pool := outboxDB(t)
+	ctx := context.Background()
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatalf("begin: %v", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `SET LOCAL enable_seqscan = off`); err != nil {
+		t.Fatalf("set: %v", err)
+	}
+	rows, err := tx.Query(ctx, `EXPLAIN SELECT bin_id, sku, COALESCE(owner_ref, '') FROM stock_units
+		WHERE state NOT IN ('UNLOCATED', 'REMOVED', 'HELD') AND (bin_id, sku, COALESCE(owner_ref, '')) > ('A', 'B', '')
+		GROUP BY bin_id, sku, COALESCE(owner_ref, '') HAVING SUM(quantity) > 0
+		ORDER BY bin_id, sku, COALESCE(owner_ref, '') LIMIT 500`)
+	if err != nil {
+		t.Fatalf("explain: %v", err)
+	}
+	defer rows.Close()
+	var plan string
+	for rows.Next() {
+		var line string
+		if err := rows.Scan(&line); err != nil {
+			t.Fatalf("scan: %v", err)
+		}
+		plan += line + "\n"
+	}
+	if !strings.Contains(plan, "idx_stock_units_level_pair") || !strings.Contains(plan, "Index Cond") {
+		t.Fatalf("the page does not range-scan idx_stock_units_level_pair from the cursor:\n%s", plan)
 	}
 }

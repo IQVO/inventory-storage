@@ -64,19 +64,29 @@ var _ ports.BinLevelLedger = (*BinLevelLedger)(nil)
 // that already has a version row in bin_sku_levels, so a pair that published
 // a level and went to zero is re-emitted at 0. The row comparison against the
 // cursor is on the distinct key, so a page never repeats or skips a pair.
+//
+// Both branches take the cursor and the limit themselves, so each is an index
+// range scan from the cursor (idx_stock_units_level_pair on the expression
+// key, the bin_sku_levels primary key) that stops after limit pairs; the
+// first limit pairs of the union are among the first limit of each branch.
 func (l *BinLevelLedger) ListLevelPairsAfter(ctx context.Context, after shared.BinLevelPair, limit int) ([]shared.BinLevelPair, error) {
 	q := querierFrom(ctx, l.pool)
 	rows, err := q.Query(ctx, `
 		SELECT bin_id, sku, owner FROM (
-			SELECT bin_id, sku, COALESCE(owner_ref, '') AS owner
+			(SELECT bin_id, sku, COALESCE(owner_ref, '') AS owner
 			FROM stock_units
 			WHERE state NOT IN ($1, $2, $3)
+			  AND (bin_id, sku, COALESCE(owner_ref, '')) > ($4, $5, $6)
 			GROUP BY bin_id, sku, COALESCE(owner_ref, '')
 			HAVING SUM(quantity) > 0
+			ORDER BY bin_id, sku, COALESCE(owner_ref, '')
+			LIMIT $7)
 			UNION
-			SELECT bin_id, sku, owner_ref FROM bin_sku_levels
+			(SELECT bin_id, sku, owner_ref FROM bin_sku_levels
+			WHERE (bin_id, sku, owner_ref) > ($4, $5, $6)
+			ORDER BY bin_id, sku, owner_ref
+			LIMIT $7)
 		) p
-		WHERE (bin_id, sku, owner) > ($4, $5, $6)
 		ORDER BY bin_id, sku, owner
 		LIMIT $7
 	`, string(stock.StateUnlocated), string(stock.StateRemoved), string(stock.StateHeld),
