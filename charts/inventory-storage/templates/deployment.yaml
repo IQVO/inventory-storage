@@ -122,7 +122,8 @@ spec:
             {{- if .Values.database.migrationsExistingSecretKey }}
             # See values.yaml's database.migrationsExistingSecretKey comment
             # and ADR-0023: a direct (non-pooled) connection used only for
-            # the migration step below, never for the runtime pgxpool.
+            # the migration step and the startup resync lock (ADR 0056),
+            # never for the runtime pgxpool.
             # `optional: true` so a secret without this key yet (predates
             # this chart version) still starts the pod -- the binary falls
             # back to DATABASE_URL itself when this env var is unset.

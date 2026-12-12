@@ -49,9 +49,17 @@ pick slot that is already below its minimum is then never detected.
    - Opt-in startup run: `BIN_LEVEL_RESYNC_ON_START` (default `false`). When true, every start
      runs the resync in the background (never holding readiness), capped at 50000 pairs and
      10 minutes. A failure or a run cut at the cap is logged at ERROR and never fails the boot.
-     The run holds a Postgres advisory lock (`pg_try_advisory_lock`, fixed key
+     The run holds a Postgres session advisory lock (`pg_try_advisory_lock`, fixed key
      `0x005600005253594e`, `startupResyncLockKey`) for its whole length, so with several
      replicas only one runs it; a replica that finds the lock held logs at INFO and skips.
+     The lock lives on a dedicated connection to `MIGRATIONS_DATABASE_URL`, the direct
+     (non-PgBouncer) DSN of ADR 0022/0023, opened for the run and closed after it (unlock,
+     then close). It never goes through the runtime pool: `DATABASE_URL` is PgBouncer in
+     transaction mode, which returns the server session to its pool after each statement, so
+     a session lock there would be shared with other clients and its unlock would land on
+     another session. If the pod dies, its TCP connection closes and Postgres frees the lock.
+     When `MIGRATIONS_DATABASE_URL` is unset the startup run is skipped with an ERROR naming
+     it (the boot goes on); run the subcommand instead.
      Every start still tries the lock, so each restart or rollout runs the resync again once
      no other replica holds it (one more burst of version bumps per start).
 4. **Concurrency.** A concurrent live change of the same pair either commits first (the resync

@@ -12,8 +12,8 @@ import (
 )
 
 // ResyncBinLevels (ADR 0056): re-emit the current level of every (bin, sku,
-// owner) that holds stock or has published a level as BinStockLevelChanged with reason RESYNC, in keyset
-// batches, through the ordinary BinLevelEmitter.
+// owner) that holds stock or has published a level as BinStockLevelChanged
+// with reason RESYNC, in keyset batches, through the ordinary BinLevelEmitter.
 
 const (
 	rsBinOtherSite = shared.BinId("WH2-STOR-AMB-A01-01-01-A")

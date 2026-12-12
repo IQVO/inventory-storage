@@ -264,8 +264,12 @@ For an automatic run at every start set `config.binLevelResyncOnStart: true`
 (`BIN_LEVEL_RESYNC_ON_START`). It runs in the background, never blocks
 readiness, and stops at 50000 pairs or 10 minutes: an ERROR log
 `... stopped at its cap with pairs left` means run the subcommand to finish.
-Only one replica runs it at a time (Postgres advisory lock); the others log
+Only one replica runs it at a time: it holds a Postgres advisory lock on its
+own direct connection to `MIGRATIONS_DATABASE_URL` (never through PgBouncer),
+released when the run ends or the pod dies. The others log
 `startup bin level resync skipped: another replica holds its lock` at INFO.
+Without `MIGRATIONS_DATABASE_URL` the startup run is skipped with an ERROR
+naming it; set it, or run the subcommand.
 Every pod restart and every rollout runs it again, so leave the flag off in a
 crash-looping deployment. The operator subcommand takes no lock.
 
