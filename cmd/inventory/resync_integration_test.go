@@ -66,17 +66,56 @@ func TestRunResyncCommand_EnqueuesResyncLevelsForOneSite(t *testing.T) {
 	if n != 1 || key != "WH1-STOR-AMB-A01-01-01-A:SKU-1" {
 		t.Fatalf("outbox has %d level rows (max key %q), want exactly the WH1 pair on the integration topic", n, key)
 	}
+}
 
-	// The startup run's advisory lock: one holder at a time, free again after release.
-	first, second := advisoryLocker{pool: pool, key: startupResyncLockKey}, advisoryLocker{pool: pool, key: startupResyncLockKey}
+// The startup run's advisory lock lives on its own DIRECT connection (the
+// MIGRATIONS_DATABASE_URL DSN), not on the PgBouncer-fronted pool: one holder
+// at a time, and after release no advisory lock is left in pg_locks.
+func TestAdvisoryLocker_OneHolderOnADirectConnectionAndNothingLeftAfterRelease(t *testing.T) {
+	ctx := context.Background()
+	container, err := tcpostgres.Run(ctx, "postgres:16-alpine",
+		tcpostgres.WithDatabase("inventory"),
+		tcpostgres.WithUsername("inventory"),
+		tcpostgres.WithPassword("inventory"),
+		tcpostgres.BasicWaitStrategies(),
+	)
+	if err != nil {
+		t.Fatalf("start postgres container: %v", err)
+	}
+	t.Cleanup(func() { _ = testcontainers.TerminateContainer(container) })
+	url, err := container.ConnectionString(ctx, "sslmode=disable")
+	if err != nil {
+		t.Fatalf("connection string: %v", err)
+	}
+	pool, err := pgxpool.New(ctx, url)
+	if err != nil {
+		t.Fatalf("pool: %v", err)
+	}
+	t.Cleanup(pool.Close)
+	advisoryLocks := func() int {
+		t.Helper()
+		var n int
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM pg_locks WHERE locktype = 'advisory'`).Scan(&n); err != nil {
+			t.Fatalf("count advisory locks: %v", err)
+		}
+		return n
+	}
+
+	first, second := advisoryLocker{dsn: url, key: startupResyncLockKey}, advisoryLocker{dsn: url, key: startupResyncLockKey}
 	release, ok, err := first.TryLock(ctx)
 	if err != nil || !ok {
 		t.Fatalf("first TryLock = %v, %v; want the lock", ok, err)
+	}
+	if n := advisoryLocks(); n != 1 {
+		t.Fatalf("%d advisory locks while held, want 1", n)
 	}
 	if _, held, err := second.TryLock(ctx); err != nil || held {
 		t.Fatalf("second TryLock while held = %v, %v; want skipped", held, err)
 	}
 	release()
+	if n := advisoryLocks(); n != 0 {
+		t.Fatalf("%d advisory locks left after release, want 0", n)
+	}
 	release2, ok, err := second.TryLock(ctx)
 	if err != nil || !ok {
 		t.Fatalf("TryLock after release = %v, %v; want the lock", ok, err)

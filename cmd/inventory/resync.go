@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	kafkaadapter "github.com/claudioed/inventory-storage/internal/adapters/outbound/kafka"
@@ -84,33 +85,58 @@ type startupLocker interface {
 	TryLock(ctx context.Context) (release func(), ok bool, err error)
 }
 
+// errNoDirectDSN skips the startup run: without a direct connection there is
+// nothing the session lock can live on.
+var errNoDirectDSN = errors.New("MIGRATIONS_DATABASE_URL is not set: the startup resync lock needs a direct (non-PgBouncer) Postgres connection")
+
+// lockConnCloseTimeout bounds the unlock + close of the lock connection.
+const lockConnCloseTimeout = 5 * time.Second
+
 // advisoryLocker is the Postgres startupLocker: a session-level
-// pg_try_advisory_lock on a connection held for the whole run, released with
-// pg_advisory_unlock (and, if that fails, by closing the connection).
+// pg_try_advisory_lock on its OWN direct connection to dsn
+// (MIGRATIONS_DATABASE_URL), opened for the lock and held for the whole run.
+// Never the runtime pool: DATABASE_URL goes through PgBouncer in transaction
+// mode (ADR 0022), which hands the server session back after each statement,
+// so a session lock taken there is shared with other clients and its unlock
+// lands elsewhere. release unlocks and closes the connection; if the pod dies
+// the TCP connection closes and Postgres frees the lock.
 type advisoryLocker struct {
-	pool *pgxpool.Pool
-	key  int64
+	dsn string
+	key int64
 }
 
 func (l advisoryLocker) TryLock(ctx context.Context) (func(), bool, error) {
-	conn, err := l.pool.Acquire(ctx)
+	if strings.TrimSpace(l.dsn) == "" {
+		return nil, false, errNoDirectDSN
+	}
+	cfg, err := pgx.ParseConfig(l.dsn)
 	if err != nil {
-		return nil, false, fmt.Errorf("acquire connection for the startup resync lock: %w", err)
+		return nil, false, fmt.Errorf("parse MIGRATIONS_DATABASE_URL for the startup resync lock: %w", err)
+	}
+	cfg.RuntimeParams["application_name"] = "inventory-storage-startup-resync-lock"
+	conn, err := pgx.ConnectConfig(ctx, cfg)
+	if err != nil {
+		return nil, false, fmt.Errorf("open the direct connection for the startup resync lock: %w", err)
+	}
+	closeConn := func() {
+		closeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), lockConnCloseTimeout)
+		defer cancel()
+		_ = conn.Close(closeCtx) // a closed session drops its advisory locks
 	}
 	var ok bool
 	if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock($1)`, l.key).Scan(&ok); err != nil {
-		conn.Release()
+		closeConn()
 		return nil, false, fmt.Errorf("pg_try_advisory_lock: %w", err)
 	}
 	if !ok {
-		conn.Release()
+		closeConn()
 		return nil, false, nil
 	}
 	return func() {
-		if _, err := conn.Exec(context.WithoutCancel(ctx), `SELECT pg_advisory_unlock($1)`, l.key); err != nil {
-			_ = conn.Conn().Close(context.WithoutCancel(ctx)) // a closed session drops its advisory locks
-		}
-		conn.Release()
+		unlockCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), lockConnCloseTimeout)
+		defer cancel()
+		_, _ = conn.Exec(unlockCtx, `SELECT pg_advisory_unlock($1)`, l.key) // the close below frees it anyway
+		closeConn()
 	}, true, nil
 }
 

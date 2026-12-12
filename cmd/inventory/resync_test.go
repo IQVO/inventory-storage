@@ -163,6 +163,41 @@ func TestStartupResync_ALockErrorSkipsTheRunAtError(t *testing.T) {
 	}
 }
 
+// Without MIGRATIONS_DATABASE_URL there is no direct connection to hold the
+// lock on (DATABASE_URL goes through PgBouncer in transaction mode, where a
+// session lock is not a mutex), so the startup run is skipped at ERROR,
+// naming the variable, and the boot goes on.
+func TestStartupResync_WithoutTheDirectDSNSkipsAtErrorNamingTheVariable(t *testing.T) {
+	logger, buf := bufferLogger()
+	uc := &stubResyncer{}
+	startBinLevelResync(context.Background(), logger, true, uc, advisoryLocker{key: startupResyncLockKey})()
+	if n := len(uc.commands()); n != 0 {
+		t.Fatalf("resync ran %d times without a direct connection for its lock", n)
+	}
+	if out := buf.String(); !strings.Contains(out, "level=ERROR") || !strings.Contains(out, "MIGRATIONS_DATABASE_URL") {
+		t.Fatalf("log = %q, want an ERROR naming MIGRATIONS_DATABASE_URL", out)
+	}
+}
+
+// The lock DSN is MIGRATIONS_DATABASE_URL as set, never the DATABASE_URL
+// fallback the migrator uses.
+func TestLoadConfig_StartupLockDSNIsOnlyTheDirectURL(t *testing.T) {
+	env := validEnv()
+	env["DATABASE_URL"] = "postgres://pooled/db"
+	delete(env, "MIGRATIONS_DATABASE_URL")
+	cfg, err := loadConfig(mapEnv(env))
+	if err != nil {
+		t.Fatalf("loadConfig: %v", err)
+	}
+	if cfg.directDatabaseURL != "" {
+		t.Fatalf("directDatabaseURL = %q with MIGRATIONS_DATABASE_URL unset, want empty (no PgBouncer fallback)", cfg.directDatabaseURL)
+	}
+	env["MIGRATIONS_DATABASE_URL"] = " postgres://direct/db "
+	if cfg, err = loadConfig(mapEnv(env)); err != nil || cfg.directDatabaseURL != "postgres://direct/db" {
+		t.Fatalf("directDatabaseURL = %q, %v; want the direct URL", cfg.directDatabaseURL, err)
+	}
+}
+
 func waitForCalls(t *testing.T, uc *stubResyncer, n int) {
 	t.Helper()
 	for i := 0; i < 2000; i++ {
