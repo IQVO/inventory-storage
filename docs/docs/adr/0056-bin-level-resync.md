@@ -58,6 +58,9 @@ pick slot that is already below its minimum is then never detected.
      transaction mode, which returns the server session to its pool after each statement, so
      a session lock there would be shared with other clients and its unlock would land on
      another session. If the pod dies, its TCP connection closes and Postgres frees the lock.
+     If that direct connection drops mid-run (Postgres restart, network cut), the lock is
+     freed silently while the run goes on, so another replica starting then may run it too;
+     the accepted cost is one extra burst of RESYNC version bumps, as for a restart.
      When `MIGRATIONS_DATABASE_URL` is unset the startup run is skipped with an ERROR naming
      it (the boot goes on); run the subcommand instead.
      Every start still tries the lock, so each restart or rollout runs the resync again once

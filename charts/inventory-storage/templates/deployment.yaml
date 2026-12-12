@@ -125,8 +125,9 @@ spec:
             # the migration step and the startup resync lock (ADR 0056),
             # never for the runtime pgxpool.
             # `optional: true` so a secret without this key yet (predates
-            # this chart version) still starts the pod -- the binary falls
-            # back to DATABASE_URL itself when this env var is unset.
+            # this chart version) still starts the pod. When this env var is
+            # unset the migrator falls back to DATABASE_URL, but the startup
+            # resync lock does not: that run is skipped with an ERROR.
             - name: MIGRATIONS_DATABASE_URL
               valueFrom:
                 secretKeyRef:
