@@ -25,38 +25,37 @@ func fillStaged(t *testing.T, repo *memory.StagedStockRepo, sku shared.SKU, owne
 	}
 }
 
-// A receipt quantity is int32 on the wire, like every sibling quantity
-// (found by Schemathesis: a huge quantity was a 500).
-func TestReceiveStock_AQuantityAboveInt32Is422(t *testing.T) {
+// A receipt quantity above int32 is a valid receipt: the staged total is a
+// BIGINT, so it is staged, never a 500 (found by Schemathesis) and never
+// refused (Schemathesis' positive-data check accepts no 422 for it).
+func TestReceiveStock_AQuantityAboveInt32IsStaged(t *testing.T) {
 	ts := newTestServer()
 	rec := ts.do(t, http.MethodPost, "/stock-receipts", map[string]any{"sku": "SKU-1", "quantity": int64(math.MaxInt32) + 1})
-	if got := decodeMap(t, rec); rec.Code != http.StatusUnprocessableEntity || got["type"] != problemURI+"quantity-out-of-range" {
-		t.Fatalf("got %d %v, want 422 quantity-out-of-range", rec.Code, got)
-	}
-	if rec := ts.do(t, http.MethodPost, "/stock-receipts", map[string]any{"sku": "SKU-1", "quantity": math.MaxInt32}); rec.Code != http.StatusAccepted {
-		t.Fatalf("int32 max: %d %s", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("got %d %s, want 202", rec.Code, rec.Body.String())
 	}
 }
 
-// A receipt that would overflow the staged total is a 422, never a 500.
-func TestReceiveStock_AReceiptThatWouldOverflowTheStagedTotalIs422(t *testing.T) {
+// A receipt that would overflow the staged total is a 409 (state: retryable
+// once staged stock is stowed or held), never a 500.
+func TestReceiveStock_AReceiptThatWouldOverflowTheStagedTotalIs409(t *testing.T) {
 	ts := newTestServer()
 	fillStaged(t, ts.staged, "SKU-1", "")
 	rec := ts.do(t, http.MethodPost, "/stock-receipts", map[string]any{"sku": "SKU-1", "quantity": 5})
-	if got := decodeMap(t, rec); rec.Code != http.StatusUnprocessableEntity || got["type"] != problemURI+"staged-quantity-out-of-range" {
-		t.Fatalf("got %d %v, want 422 staged-quantity-out-of-range", rec.Code, got)
+	if got := decodeMap(t, rec); rec.Code != http.StatusConflict || got["type"] != problemURI+"staged-quantity-out-of-range" {
+		t.Fatalf("got %d %v, want 409 staged-quantity-out-of-range", rec.Code, got)
 	}
 }
 
-// A RELEASE whose restage would overflow the staged total is a 422 and the
+// A RELEASE whose restage would overflow the staged total is a 409 and the
 // unit stays HELD (reviewer probe L4 at the edge).
-func TestDecideHeldDisposition_AReleaseThatWouldOverflowIs422AndStaysHeld(t *testing.T) {
+func TestDecideHeldDisposition_AReleaseThatWouldOverflowIs409AndStaysHeld(t *testing.T) {
 	hs := newHeldServer()
 	id := hs.seed(t, 1, "SKU-1", 5, stock.ReasonDamaged, 0)
 	fillStaged(t, hs.staged, "SKU-1", "seller-a")
 	rec := hs.do(http.MethodPost, "/held-stock/"+id+"/dispositions", `{"disposition":"RELEASE"}`)
-	if got := decodeMap(t, rec); rec.Code != http.StatusUnprocessableEntity || got["type"] != problemURI+"staged-quantity-out-of-range" {
-		t.Fatalf("got %d %v, want 422 staged-quantity-out-of-range", rec.Code, got)
+	if got := decodeMap(t, rec); rec.Code != http.StatusConflict || got["type"] != problemURI+"staged-quantity-out-of-range" {
+		t.Fatalf("got %d %v, want 409 staged-quantity-out-of-range", rec.Code, got)
 	}
 	h, err := hs.held.FindByID(context.Background(), id)
 	if err != nil || h == nil || h.State() != stock.StateHeld {

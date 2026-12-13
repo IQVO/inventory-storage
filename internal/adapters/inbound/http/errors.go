@@ -46,7 +46,6 @@ func statusFor(err error) int {
 
 	case errors.Is(err, shared.ErrNegativeQuantity),
 		errors.Is(err, shared.ErrZeroQuantity),
-		errors.Is(err, stock.ErrStagedQuantityOverflow),
 		errors.Is(err, relocation.ErrSameBin),
 		errors.Is(err, relocation.ErrUnknownReason),
 		errors.Is(err, relocation.ErrSourceRefTooLong),
@@ -56,6 +55,7 @@ func statusFor(err error) int {
 		return http.StatusUnprocessableEntity
 
 	case errors.Is(err, location.ErrBinFull),
+		errors.Is(err, stock.ErrStagedQuantityOverflow),
 		errors.Is(err, location.ErrCapacityBelowOccupancy),
 		errors.Is(err, location.ErrReleaseExceedsOccupancy),
 		errors.Is(err, usecases.ErrInsufficientUsable),
