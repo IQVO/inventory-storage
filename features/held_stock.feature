@@ -56,3 +56,25 @@ Feature: Held stock and disposition
     Then the response status is 200
     When I decide RELEASE for the settled held unit of SKU "SKU-H"
     Then the response status is 409
+
+  # docs/docs/adr/0058-receiving-holds-become-held-stock.md: inbound-receiving's
+  # ReceiptLineHeld moves Good units already handed over into HELD stock with
+  # the hold's reason (QC_PENDING or SUSPECT); each hold is its own fact.
+  @bdd
+  Scenario: Good units held by receiving are held stock and not reservable
+    When inbound-receiving reports line "RL-1" of 10 units of SKU "SKU-Q" in Good condition
+    And inbound-receiving holds 4 Good units of SKU "SKU-Q" on line 1 for reason "QC_PENDING" as hold "H-1"
+    Then the domain event "StockHeld" was published exactly 1 time
+    And the held stock of SKU "SKU-Q" is 1 unit of 4 eaches for reason "QC_PENDING"
+    And the Usable inventory for SKU "SKU-Q" is 0
+    When I Reserve 1 unit of SKU "SKU-Q" for demand "order-qc" on line 1
+    Then the response status is 409
+
+  @bdd
+  Scenario: A redelivered receiving hold is held once, a second hold is its own fact
+    When inbound-receiving holds 3 Good units of SKU "SKU-S" on line 1 for reason "SUSPECT" as hold "H-1"
+    And inbound-receiving holds 3 Good units of SKU "SKU-S" on line 1 for reason "SUSPECT" as hold "H-1"
+    Then the domain event "StockHeld" was published exactly 1 time
+    And the held stock of SKU "SKU-S" is 1 unit of 3 eaches for reason "SUSPECT"
+    When inbound-receiving holds 2 Good units of SKU "SKU-S" on line 1 for reason "SUSPECT" as hold "H-2"
+    Then the held stock of SKU "SKU-S" is 2 units of 5 eaches for reason "SUSPECT"

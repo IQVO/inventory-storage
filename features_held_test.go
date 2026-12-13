@@ -8,6 +8,9 @@ import (
 	"net/url"
 
 	"github.com/cucumber/godog"
+
+	"github.com/claudioed/inventory-storage/internal/adapters/outbound/memory"
+	"github.com/claudioed/inventory-storage/internal/application/usecases"
 )
 
 // Steps of features/held_stock.feature (ADR 0052). They read and decide over
@@ -75,7 +78,25 @@ func (w *world) iDecideForTheSettledHeldUnit(ctx context.Context, disposition, s
 	return errors.New("no held unit of " + sku + " exists")
 }
 
+// receivingHoldsLine hands a ReceiptLineHeld (ADR 0058) to the use case the
+// consumer calls. The hold id doubles as the CloudEvents id, so repeating a
+// step redelivers. The claims live as long as the scenario's world.
+func (w *world) receivingHoldsLine(ctx context.Context, qty int, sku, reason, holdID string) error {
+	if w.receivingHold == nil {
+		w.receivingHold = &usecases.HoldInboundReceiptLine{
+			Hold:            &usecases.HoldStock{Held: w.held, Events: w.publisher, Clock: w.clock},
+			ProcessedEvents: memory.NewProcessedEventRepo(),
+		}
+	}
+	_, err := w.receivingHold.Execute(ctx, usecases.InboundReceiptHold{
+		EventID: "evt-" + holdID, ReceiptID: "rcpt-1", ASNNumber: "ASN-1", LineNo: 1,
+		SKU: sku, Quantity: qty, Reason: reason,
+	})
+	return err
+}
+
 func (w *world) registerHeldSteps(sc *godog.ScenarioContext) {
+	sc.Step(`^inbound-receiving holds (\d+) Good units? of SKU "([^"]*)" on line 1 for reason "([^"]*)" as hold "([^"]*)"$`, w.receivingHoldsLine)
 	sc.Step(`^the held stock of SKU "([^"]*)" is (\d+) units? of (\d+) eaches for reason "([^"]*)"$`, w.theHeldStockOfSKUIs)
 	sc.Step(`^I decide (RELEASE|RETURN_TO_VENDOR|SCRAP|REWORK) for the held unit of SKU "([^"]*)"$`, w.iDecideForTheHeldUnit)
 	sc.Step(`^I decide (RELEASE|RETURN_TO_VENDOR|SCRAP|REWORK) for the settled held unit of SKU "([^"]*)"$`, w.iDecideForTheSettledHeldUnit)

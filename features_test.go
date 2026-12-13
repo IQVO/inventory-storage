@@ -86,6 +86,8 @@ type world struct {
 	// held is the held-stock repository behind GET /held-stock and the
 	// disposition POST (features_held_test.go).
 	held *memory.HeldStockRepo
+	// receivingHold books ReceiptLineHeld (features_held_test.go), built lazily.
+	receivingHold *usecases.HoldInboundReceiptLine
 
 	// rules holds the relocation wiring and the raw-input consumer steps of
 	// the documentation-derived scenarios (features_rules_test.go).
