@@ -143,6 +143,19 @@ type BinLevelLedger interface {
 	Advance(ctx context.Context, bin shared.BinId, sku shared.SKU, owner shared.OwnerRef) (shared.BinLevel, error)
 }
 
+// LevelPairs lists the levels a resync re-emits (ADR 0056).
+type LevelPairs interface {
+	// ListLevelPairsAfter returns at most limit pairs strictly after
+	// `after`, ascending by (bin, sku, owner), that a consumer may know: the
+	// pairs whose level as the BinLevelLedger reads it holds stock (units not
+	// UNLOCATED, REMOVED or HELD, quantity sum above zero) together with
+	// every pair that has already published a level, so a pair that went to
+	// zero is re-emitted at 0. A pair that never published and holds nothing
+	// is not listed. The zero pair starts at the beginning; the last pair
+	// returned is the next call's cursor.
+	ListLevelPairsAfter(ctx context.Context, after shared.BinLevelPair, limit int) ([]shared.BinLevelPair, error)
+}
+
 // Clock abstracts current time so use cases and tests are deterministic.
 type Clock interface {
 	Now() time.Time

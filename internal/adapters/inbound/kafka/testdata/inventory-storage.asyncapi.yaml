@@ -2055,8 +2055,14 @@ components:
 
 
         `reason` is `STOW`, `PICK`, `RELOCATE`, `REPLENISHMENT`, `COUNT`,
-        `RESERVE`, `REVOKE` or `UNLOCATED`; consumers ignore values they do not
-        know. `REPLENISHMENT` is the reason of a relocation made by a completed
+        `RESERVE`, `REVOKE`, `UNLOCATED` or `RESYNC`; consumers ignore values
+        they do not know. `RESYNC` (ADR 0056) re-emits the CURRENT level of a
+        (bin, sku, owner) pair that holds stock or has published a level, without any ledger change, from the
+        `resync-bin-levels` subcommand or the opt-in startup run
+        (`BIN_LEVEL_RESYNC_ON_START`), in keyset batches through the same
+        outbox and version counter as a live change, so its `version` is
+        higher than any level already published and a consumer applies it like
+        any other level; a pair that has published a level is re-emitted, at 0 when empty, and a pair that never published and holds no stock emits nothing. `REPLENISHMENT` is the reason of a relocation made by a completed
         REPLENISH task (ADR 0041: two events, the source bin then the
         destination bin, like RELOCATE), and `UNLOCATED` is reserved for an
         unlocated receive with a bin: it is not emitted today (a receive names
@@ -2101,6 +2107,26 @@ components:
               version: 7
               reason: PICK
               occurred_at: "2026-08-21T22:00:00Z"
+        - name: resyncReEmitsTheCurrentLevel
+          summary: A resync re-emitted the current level of SKU-1 in a forward bin, with no ledger change (ADR 0056).
+          payload:
+            specversion: "1.0"
+            id: 4f2a9c3e-6b1d-4e7a-9c2b-1a3d5e7f9b0c
+            source: /warehouse/inventory-storage
+            type: com.warehouse.wms.inventory-storage.stock.BinStockLevelChanged
+            subject: WH1-STOR-AMB-A01-01-01-A:SKU-1
+            time: "2026-12-12T03:00:00Z"
+            datacontenttype: application/json
+            dataschema: urn:warehouse:inventory-storage:events:BinStockLevelChanged:v1
+            data:
+              site_code: WH1
+              bin: WH1-STOR-AMB-A01-01-01-A
+              sku: SKU-1
+              on_hand: 12
+              reserved: 5
+              version: 8
+              reason: RESYNC
+              occurred_at: "2026-12-12T03:00:00Z"
 
     ReservationExpired:
       name: ReservationExpired
@@ -4779,11 +4805,13 @@ components:
                     event of fleet stock is byte-identical to before.
                 reason:
                   type: string
-                  enum: [STOW, PICK, RELOCATE, REPLENISHMENT, COUNT, RESERVE, REVOKE, UNLOCATED]
+                  enum: [STOW, PICK, RELOCATE, REPLENISHMENT, COUNT, RESERVE, REVOKE, UNLOCATED, RESYNC]
                   description: >-
                     What moved the level. Consumers ignore values they do not
                     know. UNLOCATED is not emitted yet; REPLENISHMENT is emitted by
-                    a completed REPLENISH task (ADR 0041).
+                    a completed REPLENISH task (ADR 0041); RESYNC re-emits the
+                    current level of a pair that holds stock or has published a level (at 0 when empty) without a ledger change
+                    (ADR 0056).
                 occurred_at:
                   type: string
                   format: date-time

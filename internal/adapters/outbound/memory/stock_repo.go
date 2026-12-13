@@ -77,6 +77,40 @@ func (r *StockRepo) FindByBin(_ context.Context, binID shared.BinId) ([]*stock.S
 	return result, nil
 }
 
+// stockedPairs returns every (bin, sku, owner) whose quantity sum is above
+// zero, with the same exclusions as BinLevelLedger.Advance (UNLOCATED,
+// REMOVED, HELD). BinLevelLedger.ListLevelPairsAfter unions it with the
+// pairs that have published a level.
+func (r *StockRepo) stockedPairs() map[shared.BinLevelPair]bool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	onHand := make(map[shared.BinLevelPair]int)
+	for _, u := range r.units {
+		if u.State() == stock.StateUnlocated || u.State() == stock.StateRemoved || u.State() == stock.StateHeld {
+			continue
+		}
+		onHand[shared.BinLevelPair{Bin: u.BinID(), SKU: u.SKU(), Owner: u.OwnerRef()}] += u.Quantity().Int()
+	}
+	stocked := make(map[shared.BinLevelPair]bool, len(onHand))
+	for p, qty := range onHand {
+		if qty > 0 {
+			stocked[p] = true
+		}
+	}
+	return stocked
+}
+
+// pairLess orders pairs by (bin, sku, owner).
+func pairLess(a, b shared.BinLevelPair) bool {
+	if a.Bin != b.Bin {
+		return a.Bin < b.Bin
+	}
+	if a.SKU != b.SKU {
+		return a.SKU < b.SKU
+	}
+	return a.Owner < b.Owner
+}
+
 func (r *StockRepo) NextID(_ context.Context) (string, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

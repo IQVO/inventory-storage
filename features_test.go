@@ -93,6 +93,9 @@ type world struct {
 
 	// totes holds the tote wiring (features_totes_test.go, ADR 0054).
 	totes toteWorld
+
+	// resync holds the bin level resync state (features_resync_test.go, ADR 0056).
+	resync resyncState
 }
 
 // start builds the composition root the way cmd/inventory does, but with the
@@ -749,4 +752,5 @@ func InitializeScenario(sc *godog.ScenarioContext) {
 	w.registerRuleSteps(sc)
 	w.registerToteSteps(sc)
 	w.registerToteFieldSteps(sc)
+	w.registerResyncSteps(sc)
 }

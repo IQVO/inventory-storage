@@ -234,9 +234,44 @@ the next time it is read, which raises `ReservationExpired`
 Removed. The `republish-product-classifications` subcommand and the legacy
 `ProductClassified` it emitted were retired at stage E (2026-10-17,
 [ADR 0034](../adr/0034-product-master-owns-classification.md)):
-`cmd/inventory` takes no arguments. To reload the local classification copy,
+`cmd/inventory` takes no other arguments than `resync-bin-levels` (below). To reload the local classification copy,
 reset the offsets of the `PRODUCT_MASTER_CONSUMER_GROUP` group (see "Replay a
 consumer" below).
+
+### Resync bin levels
+
+A consumer of `BinStockLevelChanged` (pick-face-replenishment) that started
+after a (bin, sku) last moved, or lost events past the topic's retention, does
+not know that level. Re-emit the current level of every pair that holds
+stock or has published a level ([ADR 0056](../adr/0056-bin-level-resync.md)):
+
+```bash
+kubectl exec deploy/inventory-storage -- ./inventory resync-bin-levels            # every site
+kubectl exec deploy/inventory-storage -- ./inventory resync-bin-levels --site WH1 # one site
+```
+
+The subcommand needs only `DATABASE_URL` (already in the pod's environment),
+walks those pairs in batches of 500, enqueues one `BinStockLevelChanged`
+with reason `RESYNC` per pair into the outbox and exits with a log line
+(`emitted`, `skipped`, `batches`). The running service's outbox relay publishes
+the rows, so watch the outbox backlog (see "Inspect stuck outbox rows"). Each
+run bumps every pair's version; re-running after a failure is safe. A pair
+that has published a level and has no stock left is re-emitted at `onHand` 0,
+so a consumer that missed its zero event is corrected; a pair that never
+published and holds nothing emits nothing.
+
+For an automatic run at every start set `config.binLevelResyncOnStart: true`
+(`BIN_LEVEL_RESYNC_ON_START`). It runs in the background, never blocks
+readiness, and stops at 50000 pairs or 10 minutes: an ERROR log
+`... stopped at its cap with pairs left` means run the subcommand to finish.
+Only one replica runs it at a time: it holds a Postgres advisory lock on its
+own direct connection to `MIGRATIONS_DATABASE_URL` (never through PgBouncer),
+released when the run ends or the pod dies. The others log
+`startup bin level resync skipped: another replica holds its lock` at INFO.
+Without `MIGRATIONS_DATABASE_URL` the startup run is skipped with an ERROR
+naming it; set it, or run the subcommand.
+Every pod restart and every rollout runs it again, so leave the flag off in a
+crash-looping deployment. The operator subcommand takes no lock.
 
 ### Replay a consumer
 

@@ -9,6 +9,7 @@
 //	adapters.go     repository / publisher / outbox-relay assembly
 //	postgres.go     migrations + pgxpool dial under boot retry
 //	housekeeping.go idempotency-key / outbox retention sweeper
+//	resync.go       bin level resync: startup run + resync-bin-levels subcommand
 //	lookup.go       LocationClassificationLookup adapter selection
 //	transfer.go     transfer allocation command consumer (Phase 2)
 //	productmaster.go product-master classification consumer (ADR 0034)
@@ -36,7 +37,13 @@ import (
 func main() {
 	// ctx is cancelled by SIGINT/SIGTERM: the start of the graceful drain.
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	err := run(ctx)
+	var err error
+	if len(os.Args) > 1 && os.Args[1] == resyncCommand {
+		// One-shot operator run (ADR 0056): enqueue the levels and exit.
+		err = runResyncCommand(ctx, os.Args[2:], os.Getenv, newLogger(os.Getenv("LOG_LEVEL")))
+	} else {
+		err = run(ctx)
+	}
 	stop()
 	if err != nil {
 		slog.Error("service exited with error", "error", err)
@@ -76,6 +83,11 @@ func run(ctx context.Context) error {
 		return err
 	}
 	defer adapters.close()
+
+	// Opt-in startup bin level resync (ADR 0056, BIN_LEVEL_RESYNC_ON_START):
+	// runs in the background; its stop runs before adapters.close (LIFO).
+	stopResync := startBinLevelResync(ctx, logger, binLevelResyncOnStart(logger), newResyncBinLevels(adapters.pool, system.Clock{}), startupResyncLocker(cfg))
+	defer stopResync()
 
 	reservationMetrics, err := telemetry.NewReservationMetrics()
 	if err != nil {
