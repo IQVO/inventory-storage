@@ -36,7 +36,7 @@ func buildReturnLineConsumer(
 	set adapterSet,
 ) transferConsumerHandle {
 	book := &usecases.BookReturnLine{
-		Receive:         &usecases.ReceiveStock{Events: set.publisher, Clock: system.Clock{}, UnitOfWork: set.uow},
+		Receive:         set.receiveStock(system.Clock{}),
 		ProcessedEvents: postgres.NewProcessedEventRepo(set.pool),
 		UnitOfWork:      set.uow,
 	}

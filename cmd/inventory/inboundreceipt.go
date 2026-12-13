@@ -42,7 +42,7 @@ func buildInboundReceiptConsumer(
 	processed := postgres.NewProcessedEventRepo(set.pool)
 	linker := set.containerLinker(system.Clock{})
 	book := &usecases.BookInboundReceiptLine{
-		Receive: &usecases.ReceiveStock{Events: set.publisher, Clock: system.Clock{}, UnitOfWork: set.uow},
+		Receive: set.receiveStock(system.Clock{}),
 		// A Damaged line is held, not dropped (ADR 0052): same claim, same
 		// transaction, same outbox.
 		Hold:            set.holdStock(system.Clock{}),
@@ -61,9 +61,8 @@ func buildInboundReceiptConsumer(
 	consumer.Carton = &usecases.LinkReceiptCarton{ProcessedEvents: processed, Pending: set.pendingLinks, Linker: linker, Held: set.held, UnitOfWork: set.uow}
 	// ReceiptLineHeld rides the same consumer, group and topic: the held Good
 	// units of a line become HELD stock, never usable (ADR 0058).
-	consumer.Hold = &usecases.HoldInboundReceiptLine{
-		Hold: set.holdStock(system.Clock{}), ProcessedEvents: processed, UnitOfWork: set.uow, HeldMetrics: set.heldMetrics,
-	}
+	// Only what is still staged is held; the rest is reported (ADR 0058).
+	consumer.Hold = set.holdInboundReceiptLine(system.Clock{}, processed)
 	logger.Info("inbound-receiving receipt consumer configured",
 		"topic", inboundkafka.InboundReceivingTopic, "consumer_group", cfg.inboundReceiptConsumerGroup)
 

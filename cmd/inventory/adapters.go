@@ -69,6 +69,31 @@ type adapterSet struct {
 	// process's meter exists.
 	held        ports.HeldStockRepo
 	heldMetrics ports.HeldStockMetrics
+	// staged is the staged stock ledger (ADR 0058): every receipt adds to it,
+	// every stow of received goods draws from it and a receiving hold moves
+	// what is still staged. stagedMetrics counts stow overdraws; set by run().
+	staged        ports.StagedStockRepo
+	stagedMetrics ports.StagedStockMetrics
+}
+
+// receiveStock builds the one ReceiveStock every receipt path uses, staging
+// into the ledger (ADR 0058). Call it only after buildAdapters.
+func (a adapterSet) receiveStock(clock ports.Clock) *usecases.ReceiveStock {
+	return &usecases.ReceiveStock{Events: a.publisher, Clock: clock, UnitOfWork: a.uow, Staged: a.staged}
+}
+
+// stagedDraw is the ledger draw of the stows that place received goods.
+func (a adapterSet) stagedDraw() *usecases.StagedDraw {
+	return &usecases.StagedDraw{Repo: a.staged, Metrics: a.stagedMetrics}
+}
+
+// holdInboundReceiptLine builds the receiving-hold use case over the ledger:
+// it holds only what is still staged and reports the rest (ADR 0058).
+func (a adapterSet) holdInboundReceiptLine(clock ports.Clock, processed ports.ProcessedEventRepo) *usecases.HoldInboundReceiptLine {
+	return &usecases.HoldInboundReceiptLine{
+		Hold: a.holdStock(clock), ProcessedEvents: processed, UnitOfWork: a.uow, HeldMetrics: a.heldMetrics,
+		Staged: a.staged, Events: a.publisher, Clock: clock,
+	}
 }
 
 // holdStock builds the use case that holds a received quantity out of usable
@@ -81,7 +106,7 @@ func (a adapterSet) holdStock(clock ports.Clock) *usecases.HoldStock {
 // the same ReceiveStock seam as a fresh receipt (ADR 0052).
 func (a adapterSet) decideHeldDisposition(clock ports.Clock) *usecases.DecideHeldDisposition {
 	return &usecases.DecideHeldDisposition{
-		Held: a.held, Receive: &usecases.ReceiveStock{Events: a.publisher, Clock: clock, UnitOfWork: a.uow},
+		Held: a.held, Receive: a.receiveStock(clock),
 		Events: a.publisher, Clock: clock, UnitOfWork: a.uow, Metrics: a.heldMetrics,
 	}
 }
@@ -145,6 +170,7 @@ func buildRepos(ctx context.Context, databaseURL, migrationsDatabaseURL, migrati
 		bookings:            postgres.NewReceiptBookingRepo(pool),
 		packaging:           postgres.NewPackagingViewRepo(pool),
 		held:                postgres.NewHeldStockRepo(pool),
+		staged:              postgres.NewStagedStockRepo(pool),
 		// UnitOfWork brackets every use case's Save(s) + Publish(es) in
 		// one Postgres transaction (ADR 0017).
 		uow:   postgres.NewUnitOfWork(pool),
