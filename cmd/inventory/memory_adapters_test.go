@@ -25,6 +25,7 @@ func memoryAdapters(logger *slog.Logger) adapterSet {
 		inventoryExceptions: memory.NewInventoryExceptionRepo(),
 		relocations:         memory.NewRelocationRepo(),
 		binLevels:           memory.NewBinLevelLedger(stockRepo),
+		demandGuard:         memory.NewDemandGuard(),
 		close:               func() {},
 	}
 }

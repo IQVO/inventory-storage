@@ -74,6 +74,9 @@ type adapterSet struct {
 	// what is still staged. stagedMetrics counts stow overdraws; set by run().
 	staged        ports.StagedStockRepo
 	stagedMetrics ports.StagedStockMetrics
+	// demandGuard serialises the commits of one demand's reservations
+	// (ADR 0059).
+	demandGuard ports.DemandGuard
 }
 
 // receiveStock builds the one ReceiveStock every receipt path uses, staging
@@ -152,6 +155,13 @@ func buildRepos(ctx context.Context, databaseURL, migrationsDatabaseURL, migrati
 	if err != nil {
 		return adapterSet{}, err
 	}
+	set := postgresRepos(pool)
+	set.close = closeWithSweeper(pool, logger)
+	return set, nil
+}
+
+// postgresRepos is the repository set over pool, without its close.
+func postgresRepos(pool *pgxpool.Pool) adapterSet {
 	stockRepo := postgres.NewStockRepo(pool)
 	return adapterSet{
 		stock:               stockRepo,
@@ -171,12 +181,12 @@ func buildRepos(ctx context.Context, databaseURL, migrationsDatabaseURL, migrati
 		packaging:           postgres.NewPackagingViewRepo(pool),
 		held:                postgres.NewHeldStockRepo(pool),
 		staged:              postgres.NewStagedStockRepo(pool),
+		demandGuard:         postgres.NewDemandGuard(),
 		// UnitOfWork brackets every use case's Save(s) + Publish(es) in
 		// one Postgres transaction (ADR 0017).
-		uow:   postgres.NewUnitOfWork(pool),
-		pool:  pool,
-		close: closeWithSweeper(pool, logger),
-	}, nil
+		uow:  postgres.NewUnitOfWork(pool),
+		pool: pool,
+	}
 }
 
 // kafkaPublishers groups the Kafka-side adapters of the outbox path.
