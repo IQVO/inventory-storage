@@ -9,6 +9,7 @@ import (
 	"github.com/claudioed/inventory-storage/internal/adapters/outbound/postgres"
 	"github.com/claudioed/inventory-storage/internal/adapters/outbound/system"
 	"github.com/claudioed/inventory-storage/internal/adapters/outbound/telemetry"
+	"github.com/claudioed/inventory-storage/internal/application/ports"
 	"github.com/claudioed/inventory-storage/internal/application/usecases"
 )
 
@@ -39,6 +40,32 @@ func buildInboundReceiptConsumer(
 	if err != nil {
 		return noopTransferConsumer(), err
 	}
+	consumer := newInboundReceiptConsumer(logger, cfg, set, metrics)
+	logger.Info("inbound-receiving receipt consumer configured",
+		"topic", inboundkafka.InboundReceivingTopic, "consumer_group", cfg.inboundReceiptConsumerGroup)
+
+	runDone := make(chan struct{})
+	go func() {
+		defer close(runDone)
+		if err := consumer.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
+			workerDied(ctx, logger, "inbound-receiving receipt consumer", err)
+		}
+	}()
+
+	return transferConsumerHandle{
+		stop: func() {},
+		wait: func() { <-runDone },
+		close: func() {
+			if err := consumer.Close(); err != nil {
+				logger.Error("error closing inbound-receiving receipt consumer", "error", err)
+			}
+		},
+	}, nil
+}
+
+// newInboundReceiptConsumer builds the consumer and its use cases (split out
+// of buildInboundReceiptConsumer so the composition tests can inspect them).
+func newInboundReceiptConsumer(logger *slog.Logger, cfg config, set adapterSet, metrics ports.InboundReceiptMetrics) *inboundkafka.InboundReceiptConsumer {
 	processed := postgres.NewProcessedEventRepo(set.pool)
 	linker := set.containerLinker(system.Clock{})
 	book := &usecases.BookInboundReceiptLine{
@@ -63,24 +90,5 @@ func buildInboundReceiptConsumer(
 	// units of a line become HELD stock, never usable (ADR 0058).
 	// Only what is still staged is held; the rest is reported (ADR 0058).
 	consumer.Hold = set.holdInboundReceiptLine(system.Clock{}, processed)
-	logger.Info("inbound-receiving receipt consumer configured",
-		"topic", inboundkafka.InboundReceivingTopic, "consumer_group", cfg.inboundReceiptConsumerGroup)
-
-	runDone := make(chan struct{})
-	go func() {
-		defer close(runDone)
-		if err := consumer.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
-			workerDied(ctx, logger, "inbound-receiving receipt consumer", err)
-		}
-	}()
-
-	return transferConsumerHandle{
-		stop: func() {},
-		wait: func() { <-runDone },
-		close: func() {
-			if err := consumer.Close(); err != nil {
-				logger.Error("error closing inbound-receiving receipt consumer", "error", err)
-			}
-		},
-	}, nil
+	return consumer
 }
