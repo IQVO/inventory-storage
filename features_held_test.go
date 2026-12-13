@@ -11,6 +11,7 @@ import (
 
 	"github.com/claudioed/inventory-storage/internal/adapters/outbound/memory"
 	"github.com/claudioed/inventory-storage/internal/application/usecases"
+	"github.com/claudioed/inventory-storage/internal/domain/shared"
 )
 
 // Steps of features/held_stock.feature (ADR 0052). They read and decide over
@@ -86,6 +87,7 @@ func (w *world) receivingHoldsLine(ctx context.Context, qty int, sku, reason, ho
 		w.receivingHold = &usecases.HoldInboundReceiptLine{
 			Hold:            &usecases.HoldStock{Held: w.held, Events: w.publisher, Clock: w.clock},
 			ProcessedEvents: memory.NewProcessedEventRepo(),
+			Staged:          w.staged, Events: w.publisher, Clock: w.clock,
 		}
 	}
 	_, err := w.receivingHold.Execute(ctx, usecases.InboundReceiptHold{
@@ -98,6 +100,33 @@ func (w *world) receivingHoldsLine(ctx context.Context, qty int, sku, reason, ho
 func (w *world) registerHeldSteps(sc *godog.ScenarioContext) {
 	sc.Step(`^inbound-receiving holds (\d+) Good units? of SKU "([^"]*)" on line 1 for reason "([^"]*)" as hold "([^"]*)"$`, w.receivingHoldsLine)
 	sc.Step(`^the held stock of SKU "([^"]*)" is (\d+) units? of (\d+) eaches for reason "([^"]*)"$`, w.theHeldStockOfSKUIs)
+	sc.Step(`^the staged stock of SKU "([^"]*)" is (\d+)$`, w.theStagedStockOfSKUIs)
+	sc.Step(`^a staged hold shortfall of (\d+) of (\d+) units of SKU "([^"]*)" was reported$`, w.aStagedHoldShortfallWasReported)
 	sc.Step(`^I decide (RELEASE|RETURN_TO_VENDOR|SCRAP|REWORK) for the held unit of SKU "([^"]*)"$`, w.iDecideForTheHeldUnit)
 	sc.Step(`^I decide (RELEASE|RETURN_TO_VENDOR|SCRAP|REWORK) for the settled held unit of SKU "([^"]*)"$`, w.iDecideForTheSettledHeldUnit)
+}
+
+func (w *world) theStagedStockOfSKUIs(ctx context.Context, sku string, want int) error {
+	row, err := w.staged.Lock(ctx, shared.SKU(sku), "")
+	if err != nil {
+		return err
+	}
+	if row.Quantity() != want {
+		return fmt.Errorf("staged stock of %s = %d, want %d", sku, row.Quantity(), want)
+	}
+	return nil
+}
+
+func (w *world) aStagedHoldShortfallWasReported(shortfall, requested int, sku string) error {
+	var got []shared.StagedHoldShortfall
+	for _, ev := range w.publisher.Events() {
+		if s, ok := ev.(shared.StagedHoldShortfall); ok {
+			got = append(got, s)
+		}
+	}
+	if len(got) != 1 || got[0].SKU != shared.SKU(sku) || got[0].ShortfallQuantity != shortfall ||
+		got[0].RequestedQuantity != requested || got[0].MovedQuantity != requested-shortfall {
+		return fmt.Errorf("StagedHoldShortfall events = %+v, want one of %d short of %d for %s", got, shortfall, requested, sku)
+	}
+	return nil
 }
