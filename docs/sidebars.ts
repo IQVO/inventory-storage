@@ -144,6 +144,7 @@ const sidebars: SidebarsConfig = {
         'adr/0049-adopt-the-fleet-rest-api-guideline',
         'adr/0050-deterministic-forward-first-allocation',
         'adr/0055-agent-authority-levels',
+        'adr/0056-bin-level-resync',
         'adr/0057-cycle-count-overage-reconciliation',
       ],
     },

@@ -208,6 +208,17 @@ config:
   idempotencyKeyTtl: "24h"
   outboxRetention: "168h"
   orderPickProgressRetention: "720h"
+  # Opt-in startup bin level resync (ADR 0056); BIN_LEVEL_RESYNC_ON_START.
+  # true re-emits BinStockLevelChanged (reason RESYNC) for every (bin, sku,
+  # owner) that holds stock or has published a level, in the background at
+  # each start, capped at 50000 pairs (ERROR past the cap). One replica runs
+  # it at a time (Postgres advisory lock held on a direct connection to
+  # MIGRATIONS_DATABASE_URL, see database.migrationsExistingSecretKey; the
+  # others log INFO and skip), and every restart runs it again. Without
+  # MIGRATIONS_DATABASE_URL the startup run is skipped at ERROR.
+  # Off by default: the operator one-shot is
+  # `./inventory resync-bin-levels [--site <site>]`.
+  binLevelResyncOnStart: false
   # All four consumers ALWAYS run and each needs a stable, non-empty consumer
   # group id (a restarted pod resumes from its committed offsets); an empty
   # id is refused at render. The two *Mode keys accept only "kafka" (or
@@ -255,7 +266,8 @@ database:
   existingSecretKey: "DATABASE_URL"
   # Key, in the same existingSecret, of a DIRECT (non-pooled, session-mode)
   # Postgres connection string used ONLY for the golang-migrate startup
-  # step (cmd/inventory/main.go, cmd/mcp/main.go) -- never for the runtime
+  # step (cmd/inventory/main.go, cmd/mcp/main.go) and for the opt-in startup
+  # bin level resync's advisory lock (ADR 0056) -- never for the runtime
   # pgxpool, which always uses existingSecretKey/DATABASE_URL above,
   # unchanged. `optional: true` below so a secret that predates this key
   # (local dev, an environment whose Terraform hasn't been rolled yet)

@@ -104,6 +104,9 @@ tuned="$(render --set config.outboxRelayInterval=7s --set config.outboxMaxAttemp
 grep -q 'OUTBOX_RELAY_INTERVAL: "7s"' <<<"$tuned" || fail "config.outboxRelayInterval is not rendered into the ConfigMap"
 grep -q 'OUTBOX_MAX_ATTEMPTS: "5"' <<<"$tuned" || fail "config.outboxMaxAttempts is not rendered into the ConfigMap"
 grep -q 'OUTBOX_MAX_ATTEMPTS: "20"' <<<"$configmap" || fail "OUTBOX_MAX_ATTEMPTS must default to 20 (ADR 0038)"
+grep -q 'BIN_LEVEL_RESYNC_ON_START: "false"' <<<"$configmap" || fail "BIN_LEVEL_RESYNC_ON_START must render at the code default false (ADR 0056)"
+resync_on="$(render --set config.binLevelResyncOnStart=true --show-only templates/configmap.yaml)"
+grep -q 'BIN_LEVEL_RESYNC_ON_START: "true"' <<<"$resync_on" || fail "config.binLevelResyncOnStart is not rendered into the ConfigMap"
 grep -q 'KAFKA_BROKERS: "kafka.invalid:9092"' <<<"$configmap" || fail "KAFKA_BROKERS must always be rendered into the ConfigMap"
 
 # The other workloads read their own explicit env and must NOT inherit the

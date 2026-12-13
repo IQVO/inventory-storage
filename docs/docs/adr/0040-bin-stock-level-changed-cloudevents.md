@@ -136,6 +136,8 @@ delta feed breaks on the first lost or duplicated message. The contract therefor
   world: a consumer must not compare levels of different pairs as if simultaneous.
 - No bootstrap/backfill: a pair that has not changed since this ships has no event yet, so a
   consumer starts empty and learns each pair at its next change. A sweep that re-emits every
-  pair is a follow-up if the consumer needs one.
+  pair is a follow-up if the consumer needs one. *Superseded by
+  [ADR 0056](./0056-bin-level-resync.md): `resync-bin-levels` and the opt-in startup run
+  re-emit every pair that holds stock or has published a level with reason `RESYNC`.*
 - `LocationRecorded` and `ItemStowed` are untouched; `StockRelocated` keeps its payload and
   description. No REST endpoint is added or changed.
