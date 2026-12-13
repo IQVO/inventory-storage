@@ -36,19 +36,28 @@ type FillTote struct {
 	UnitOfWork ports.UnitOfWork
 	// Levels raises BinStockLevelChanged (STOW) for the bin. Optional.
 	Levels *BinLevelEmitter
+	// Staged draws the decanted units from the staged stock ledger of the
+	// command's owner (ADR 0058). Optional.
+	Staged *StagedDraw
 }
 
 // Execute fills the tote and returns the new stock unit.
 func (uc *FillTote) Execute(ctx context.Context, cmd FillToteCommand) (*stock.StockUnit, error) {
 	var unit *stock.StockUnit
+	overdraw := 0
 	err := uc.Levels.Atomically(ctx, uc.UnitOfWork, func(ctx context.Context) error {
 		u, err := uc.fill(ctx, cmd)
+		if err != nil {
+			return err
+		}
 		unit = u
+		overdraw, err = uc.Staged.draw(ctx, cmd.SKU, cmd.OwnerRef, cmd.Quantity)
 		return err
 	})
 	if err != nil {
 		return nil, err
 	}
+	uc.Staged.count(ctx, overdraw)
 	return unit, nil
 }
 

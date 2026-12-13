@@ -49,6 +49,9 @@ type StowStock struct {
 	// LocationTypes keeps loose stock out of an AutomatedStorage bin (ADR
 	// 0054). Optional: nil applies no such rule.
 	LocationTypes ports.BinLocationTypeLookup
+	// Staged draws the stowed units from the staged stock ledger, fleet-owned
+	// (ADR 0058). Optional: nil draws nothing.
+	Staged *StagedDraw
 }
 
 func (uc *StowStock) Execute(ctx context.Context, sku shared.SKU, qty shared.Quantity, binID shared.BinId) (*stock.StockUnit, error) {
@@ -85,7 +88,12 @@ func (uc *StowStock) Execute(ctx context.Context, sku shared.SKU, qty shared.Qua
 	}
 
 	now := uc.Clock.Now()
+	overdraw := 0
 	err = uc.Levels.Atomically(ctx, uc.UnitOfWork, func(ctx context.Context) error {
+		var err error
+		if overdraw, err = uc.Staged.draw(ctx, sku, "", qty); err != nil {
+			return err
+		}
 		if err := uc.Locations.Save(ctx, bin); err != nil {
 			return err
 		}
@@ -103,6 +111,7 @@ func (uc *StowStock) Execute(ctx context.Context, sku shared.SKU, qty shared.Qua
 	if err != nil {
 		return nil, err
 	}
+	uc.Staged.count(ctx, overdraw)
 
 	return unit, nil
 }

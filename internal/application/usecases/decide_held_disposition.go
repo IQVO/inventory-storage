@@ -84,7 +84,7 @@ func (uc *DecideHeldDisposition) publish(ctx context.Context, h *stock.HeldUnit,
 	if err := uc.Events.Publish(ctx, shared.NewStockReleased(now, h.ID(), h.SKU(), h.Quantity(), h.ReceiptID(), h.ASNNumber(), h.LineNo())); err != nil {
 		return err
 	}
-	_, err := uc.Receive.Execute(ctx, h.SKU(), h.Quantity())
+	_, err := uc.Receive.ExecuteFor(ctx, h.SKU(), h.OwnerRef(), h.Quantity())
 	return err
 }
 

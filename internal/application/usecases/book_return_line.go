@@ -99,7 +99,8 @@ func (uc *BookReturnLine) Execute(ctx context.Context, l ReturnLine) (ReturnBook
 			outcome = ReturnLineDuplicate
 			return nil
 		}
-		if _, err := uc.Receive.Execute(ctx, sku, qty); err != nil {
+		// A return line carries no owner: the units are staged fleet-owned.
+		if _, err := uc.Receive.ExecuteFor(ctx, sku, "", qty); err != nil {
 			return err
 		}
 		outcome = ReturnLineBooked

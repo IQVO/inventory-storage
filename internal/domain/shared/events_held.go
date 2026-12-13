@@ -65,3 +65,30 @@ func NewStockDispositioned(decidedAt time.Time, heldUnitID string, sku SKU, qty 
 		Disposition: disposition, Reason: reason, ReceiptID: receiptID, ASNNumber: asnNumber, LineNo: lineNo,
 	}
 }
+
+// StagedHoldShortfall: a receiving hold asked for more units than were still
+// staged for the SKU and owner (ADR 0058). Moved units became held stock;
+// the shortfall was already stowed (or never staged), so it is not held and
+// exception-management decides what to do with it. HeldUnitID is empty when
+// nothing was moved. The occurrence time is the hold instant.
+type StagedHoldShortfall struct {
+	base
+	SKU               SKU
+	OwnerRef          OwnerRef
+	Reason            string
+	ReceiptID         string
+	ASNNumber         string
+	LineNo            int
+	RequestedQuantity int
+	MovedQuantity     int
+	ShortfallQuantity int
+	HeldUnitID        string
+}
+
+func NewStagedHoldShortfall(at time.Time, sku SKU, owner OwnerRef, reason, receiptID, asnNumber string, lineNo, requested, moved, shortfall int, heldUnitID string) StagedHoldShortfall {
+	return StagedHoldShortfall{
+		base: newBase("StagedHoldShortfall", at), SKU: sku, OwnerRef: owner, Reason: reason, ReceiptID: receiptID,
+		ASNNumber: asnNumber, LineNo: lineNo, RequestedQuantity: requested, MovedQuantity: moved,
+		ShortfallQuantity: shortfall, HeldUnitID: heldUnitID,
+	}
+}

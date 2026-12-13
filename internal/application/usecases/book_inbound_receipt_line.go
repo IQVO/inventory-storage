@@ -71,7 +71,7 @@ const (
 // stockReceiver is the existing ReceiveStock use case; satisfied by
 // *ReceiveStock, so its rules are not duplicated.
 type stockReceiver interface {
-	Execute(ctx context.Context, sku shared.SKU, qty shared.Quantity) (StagedReceipt, error)
+	ExecuteFor(ctx context.Context, sku shared.SKU, owner shared.OwnerRef, qty shared.Quantity) (StagedReceipt, error)
 }
 
 // stockHolder is the HoldStock use case.
@@ -131,7 +131,7 @@ func (uc *BookInboundReceiptLine) Execute(ctx context.Context, l InboundReceiptL
 			outcome = LineHeld
 			return uc.hold(ctx, l, sku, owner, qty)
 		}
-		if _, err := uc.Receive.Execute(ctx, sku, qty); err != nil {
+		if _, err := uc.Receive.ExecuteFor(ctx, sku, owner, qty); err != nil {
 			return err
 		}
 		outcome = LineBooked
