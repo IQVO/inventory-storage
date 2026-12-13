@@ -69,9 +69,10 @@ tags:
       one SKU between two bins of the same site (ADR 0039).
   - name: HeldStock
     description: >
-      Stock held out of usable quantity (ADR 0052): the Damaged lines of an
-      inbound receipt, which are booked as HELD units instead of being
-      dropped. A held unit has no usable quantity and can never be reserved;
+      Stock held out of usable quantity: the Damaged lines of an inbound
+      receipt, booked as HELD units instead of being dropped (ADR 0052), and
+      the Good units inbound-receiving holds with ReceiptLineHeld
+      (QC_PENDING or SUSPECT), moved out of staged stock (ADR 0058). A held unit has no usable quantity and can never be reserved;
       a disposition (RELEASE, RETURN_TO_VENDOR, SCRAP, REWORK) settles it.
   - name: Containers
     description: >
@@ -210,13 +211,16 @@ paths:
       summary: Acknowledge inbound stock for a SKU
       description: >
         Stages a quantity of a SKU as received into the building
-        (publishes StockReceived) without assigning it to a bin yet. This
-        does NOT create a StockUnit aggregate: a StockUnit requires both an
+        (publishes StockReceived) without assigning it to a bin yet. The
+        quantity is added to the persisted staged stock of the SKU
+        (fleet-owned; ADR 0058), which a stow draws and a receiving hold
+        moves. It does NOT create a StockUnit: a StockUnit requires both an
         item-scan and a location-scan by construction (the
         stow-requires-both invariant), and a staged receipt has no bin yet.
-        The durable, addressable record only starts at StowStock — that is
-        why this operation returns 202 Accepted rather than 201 Created:
-        there is no resource here to hand back a Location for.
+        The staged total has no identity or GET route of its own, so this
+        operation returns 202 Accepted rather than 201 Created: there is no
+        resource here to hand back a Location for; the addressable StockUnit
+        starts at StowStock.
         Superseded by the inbound-receiving handover (K24, ADR 0037:
         inbound-receiving publishes
         `com.warehouse.wms.inbound-receiving.receipt.ReceiptLineReceived`,
