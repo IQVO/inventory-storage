@@ -9,9 +9,9 @@ import (
 )
 
 // StagedReceipt is the result of a receive: goods acknowledged into the
-// building but not yet assigned to a bin. It is not a persisted aggregate —
-// tracking becomes durable at StowStock, when item-scan + location-scan
-// produce a StockUnit.
+// building but not yet assigned to a bin. The staged quantity is kept per
+// (sku, owner) in the staged stock ledger (ADR 0058); it becomes a StockUnit
+// at StowStock, when item-scan + location-scan place it.
 type StagedReceipt struct {
 	SKU        shared.SKU
 	Quantity   shared.Quantity
@@ -26,9 +26,19 @@ type ReceiveStock struct {
 	// value means "no transactional backing", matching the in-memory /
 	// log-publisher dev configuration.
 	UnitOfWork ports.UnitOfWork
+	// Staged is the staged stock ledger (ADR 0058): the received units are
+	// added to (sku, owner) in the same transaction as StockReceived.
+	// Optional: nil stages nothing.
+	Staged ports.StagedStockRepo
 }
 
+// Execute receives fleet-owned goods (the REST receipt).
 func (uc *ReceiveStock) Execute(ctx context.Context, sku shared.SKU, qty shared.Quantity) (StagedReceipt, error) {
+	return uc.ExecuteFor(ctx, sku, "", qty)
+}
+
+// ExecuteFor receives goods of owner (empty = fleet-owned).
+func (uc *ReceiveStock) ExecuteFor(ctx context.Context, sku shared.SKU, owner shared.OwnerRef, qty shared.Quantity) (StagedReceipt, error) {
 	if sku == "" {
 		return StagedReceipt{}, shared.ErrEmptySKU
 	}
@@ -38,6 +48,9 @@ func (uc *ReceiveStock) Execute(ctx context.Context, sku shared.SKU, qty shared.
 
 	now := uc.Clock.Now()
 	err := atomically(ctx, uc.UnitOfWork, func(ctx context.Context) error {
+		if err := uc.stage(ctx, sku, owner, qty); err != nil {
+			return err
+		}
 		return uc.Events.Publish(ctx, shared.NewStockReceived(now, sku, qty))
 	})
 	if err != nil {
@@ -45,4 +58,19 @@ func (uc *ReceiveStock) Execute(ctx context.Context, sku shared.SKU, qty shared.
 	}
 
 	return StagedReceipt{SKU: sku, Quantity: qty, ReceivedAt: now}, nil
+}
+
+// stage adds qty to the (sku, owner) row, locked for this transaction.
+func (uc *ReceiveStock) stage(ctx context.Context, sku shared.SKU, owner shared.OwnerRef, qty shared.Quantity) error {
+	if uc.Staged == nil {
+		return nil
+	}
+	row, err := uc.Staged.Lock(ctx, sku, owner)
+	if err != nil {
+		return err
+	}
+	if err := row.Receive(qty.Int()); err != nil {
+		return err
+	}
+	return uc.Staged.Save(ctx, row)
 }

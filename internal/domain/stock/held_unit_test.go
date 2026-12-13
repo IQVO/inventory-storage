@@ -199,6 +199,21 @@ func TestParseHoldReason_ClosedSet(t *testing.T) {
 	}
 }
 
+func TestParseReceivingHoldReason_AcceptsOnlyTheReceivingSubset(t *testing.T) {
+	for _, v := range []string{"QC_PENDING", "SUSPECT"} {
+		r, err := ParseReceivingHoldReason(v)
+		if err != nil || string(r) != v {
+			t.Errorf("%s: %v %v", v, r, err)
+		}
+	}
+	for _, v := range []string{"DAMAGED", "OTHER", "", "qc_pending", "BROKEN"} {
+		r, err := ParseReceivingHoldReason(v)
+		if !errors.Is(err, ErrInvalidHoldReason) || r != "" {
+			t.Errorf("%q: %q %v, want ErrInvalidHoldReason", v, r, err)
+		}
+	}
+}
+
 func TestParseDisposition_ClosedSet(t *testing.T) {
 	for _, v := range []string{"RELEASE", "RETURN_TO_VENDOR", "SCRAP", "REWORK"} {
 		d, err := ParseDisposition(v)

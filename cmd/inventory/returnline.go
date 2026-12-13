@@ -35,12 +35,7 @@ func buildReturnLineConsumer(
 	cfg config,
 	set adapterSet,
 ) transferConsumerHandle {
-	book := &usecases.BookReturnLine{
-		Receive:         &usecases.ReceiveStock{Events: set.publisher, Clock: system.Clock{}, UnitOfWork: set.uow},
-		ProcessedEvents: postgres.NewProcessedEventRepo(set.pool),
-		UnitOfWork:      set.uow,
-	}
-	consumer := inboundkafka.NewReturnLineConsumer(cfg.kafkaBrokers, cfg.returnLineConsumerGroup, book, logger)
+	consumer := newReturnLineConsumer(logger, cfg, set)
 	logger.Info("returns-processing return-line consumer configured",
 		"topic", inboundkafka.ReturnsProcessingTopic, "consumer_group", cfg.returnLineConsumerGroup)
 
@@ -61,4 +56,15 @@ func buildReturnLineConsumer(
 			}
 		},
 	}
+}
+
+// newReturnLineConsumer builds the consumer and its use case (split out so the
+// composition tests can inspect it).
+func newReturnLineConsumer(logger *slog.Logger, cfg config, set adapterSet) *inboundkafka.ReturnLineConsumer {
+	book := &usecases.BookReturnLine{
+		Receive:         set.receiveStock(system.Clock{}),
+		ProcessedEvents: postgres.NewProcessedEventRepo(set.pool),
+		UnitOfWork:      set.uow,
+	}
+	return inboundkafka.NewReturnLineConsumer(cfg.kafkaBrokers, cfg.returnLineConsumerGroup, book, logger)
 }

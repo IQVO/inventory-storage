@@ -28,19 +28,21 @@ type heldServer struct {
 	held    *memory.HeldStockRepo
 	events  *events.BufferedPublisher
 	clock   *memory.FixedClock
+	staged  *memory.StagedStockRepo
 }
 
 func newHeldServer() heldServer {
 	held := memory.NewHeldStockRepo()
 	publisher := events.NewBufferedPublisher()
 	clock := memory.NewFixedClock(time.Date(2026, 11, 9, 12, 0, 0, 0, time.UTC))
+	staged := memory.NewStagedStockRepo()
 	s := &inboundhttp.Server{
 		ListHeldStock: &usecases.ListHeldStock{Held: held, Clock: clock},
 		DecideHeldDisposition: &usecases.DecideHeldDisposition{
-			Held: held, Receive: &usecases.ReceiveStock{Events: publisher, Clock: clock}, Events: publisher, Clock: clock,
+			Held: held, Receive: &usecases.ReceiveStock{Events: publisher, Clock: clock, Staged: staged}, Events: publisher, Clock: clock,
 		},
 	}
-	return heldServer{handler: inboundhttp.NewRouter(s, nil, ""), held: held, events: publisher, clock: clock}
+	return heldServer{handler: inboundhttp.NewRouter(s, nil, ""), held: held, events: publisher, clock: clock, staged: staged}
 }
 
 // seed holds qty of sku on receipt line `line`, held `age` ago.

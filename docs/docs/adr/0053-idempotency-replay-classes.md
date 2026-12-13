@@ -156,6 +156,7 @@ question so that no problem type is unclassified. One problem type has one class
 | `route-not-found` | 404 | FINAL | The path alone. |
 | `same-bin` | 422 | FINAL | Validation of the request's own fields or parameters: a function of the request alone. |
 | `source-ref-too-long` | 422 | FINAL | Validation of the request's own fields or parameters: a function of the request alone. |
+| `staged-quantity-out-of-range` | 409 | RETRYABLE | `StagedStock.Receive` against the staged total of the (SKU, owner) (`staged_stock.go`, ADR 0058): state that falls as staged stock is stowed or held. |
 | `stock-unit-not-found` | 404 | RETRYABLE | Raised inside a use case for a unit that a reservation or container points at (`confirm_pick.go:80-82`, `stow_container.go:137`): an inconsistency of state, not the request's own target. Unsure, so RETRYABLE. |
 | `stow-quantity-mismatch` | 409 | RETRYABLE | `stow_transfer_stock.go:210`: compares the request with the staged receipt's received quantity: state, not the request alone. |
 | `stow-requires-item-and-location` | 400 | FINAL | Validation of the request's own fields or parameters: a function of the request alone. |

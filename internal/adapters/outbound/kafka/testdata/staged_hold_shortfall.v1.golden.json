@@ -1,0 +1,23 @@
+{
+  "specversion": "1.0",
+  "id": "0b7c4a1e-2f3d-4e5a-8b6c-7d8e9f0a1b2c",
+  "source": "/warehouse/inventory-storage",
+  "type": "com.warehouse.wms.inventory-storage.stock.StagedHoldShortfall",
+  "subject": "SKU-1",
+  "time": "2026-08-21T22:00:00Z",
+  "datacontenttype": "application/json",
+  "dataschema": "urn:warehouse:inventory-storage:events:StagedHoldShortfall:v1",
+  "data": {
+    "sku": "SKU-1",
+    "owner_ref": "seller-a",
+    "reason": "SUSPECT",
+    "receipt_id": "R-1",
+    "asn_number": "ASN-1",
+    "line_no": 2,
+    "requested_quantity": 5,
+    "moved_quantity": 2,
+    "shortfall_quantity": 3,
+    "held_unit_id": "hu-1",
+    "at": "2026-08-21T22:00:00Z"
+  }
+}

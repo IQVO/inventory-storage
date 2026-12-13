@@ -55,6 +55,7 @@ func statusFor(err error) int {
 		return http.StatusUnprocessableEntity
 
 	case errors.Is(err, location.ErrBinFull),
+		errors.Is(err, stock.ErrStagedQuantityOverflow),
 		errors.Is(err, location.ErrCapacityBelowOccupancy),
 		errors.Is(err, location.ErrReleaseExceedsOccupancy),
 		errors.Is(err, usecases.ErrInsufficientUsable),
@@ -151,6 +152,7 @@ func problemCatalog() []struct {
 
 		{shared.ErrNegativeQuantity, problemInfo{"negative-quantity", "Quantity must not be negative", classFinal}},
 		{shared.ErrZeroQuantity, problemInfo{"zero-quantity", "Quantity must be greater than zero", classFinal}},
+		{stock.ErrStagedQuantityOverflow, problemInfo{"staged-quantity-out-of-range", "Staged quantity is out of range", classRetryable}},
 		{location.ErrInvalidCapacity, problemInfo{"invalid-bin-capacity", "Bin capacity must be greater than zero", classFinal}},
 		{relocation.ErrSameBin, problemInfo{"same-bin", "Relocation source and destination bin must differ", classFinal}},
 		{relocation.ErrUnknownReason, problemInfo{"invalid-relocation-reason", "Relocation reason must be SLOTTING, CONSOLIDATION or MANUAL", classFinal}},

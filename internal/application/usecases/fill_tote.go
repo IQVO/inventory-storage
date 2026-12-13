@@ -36,58 +36,69 @@ type FillTote struct {
 	UnitOfWork ports.UnitOfWork
 	// Levels raises BinStockLevelChanged (STOW) for the bin. Optional.
 	Levels *BinLevelEmitter
+	// Staged draws the decanted units from the staged stock ledger of the
+	// command's owner (ADR 0058). Optional.
+	Staged *StagedDraw
 }
 
 // Execute fills the tote and returns the new stock unit.
 func (uc *FillTote) Execute(ctx context.Context, cmd FillToteCommand) (*stock.StockUnit, error) {
 	var unit *stock.StockUnit
+	overdraw := 0
 	err := uc.Levels.Atomically(ctx, uc.UnitOfWork, func(ctx context.Context) error {
-		u, err := uc.fill(ctx, cmd)
-		unit = u
+		u, over, err := uc.fill(ctx, cmd)
+		unit, overdraw = u, over
 		return err
 	})
 	if err != nil {
 		return nil, err
 	}
+	uc.Staged.count(ctx, overdraw)
 	return unit, nil
 }
 
-func (uc *FillTote) fill(ctx context.Context, cmd FillToteCommand) (*stock.StockUnit, error) {
+func (uc *FillTote) fill(ctx context.Context, cmd FillToteCommand) (*stock.StockUnit, int, error) {
 	t, err := loadTote(ctx, uc.Totes, cmd.LPN)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	if !t.IsPlaced() {
-		return nil, container.ErrToteNotPlaced
+		return nil, 0, container.ErrToteNotPlaced
 	}
 	bin, err := uc.Locations.FindByID(ctx, t.BinID())
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	if bin == nil {
-		return nil, ErrBinNotFound
+		return nil, 0, ErrBinNotFound
 	}
 	if err := uc.Placement.placeable(ctx, cmd.SKU, bin.ID()); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	id, err := uc.Stock.NextID(ctx)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	unit, err := stock.NewToteUnit(id, cmd.SKU, bin.ID(), cmd.Quantity, t.SiteID(), cmd.OwnerRef, t.LPN())
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	if err := bin.Occupy(cmd.Quantity); err != nil {
-		return nil, err
+		return nil, 0, err
+	}
+	// ADR 0058 lock order: the staged row before any bin write, as every
+	// other stow takes them, so two stows never wait on each other in a cycle.
+	overdraw, err := uc.Staged.draw(ctx, cmd.SKU, cmd.OwnerRef, cmd.Quantity)
+	if err != nil {
+		return nil, 0, err
 	}
 	if err := uc.save(ctx, t, unit, bin.ID()); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	if err := uc.Locations.Save(ctx, bin); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	return unit, uc.announce(ctx, t, unit)
+	return unit, overdraw, uc.announce(ctx, t, unit)
 }
 
 func (uc *FillTote) save(ctx context.Context, t *container.Tote, unit *stock.StockUnit, bin shared.BinId) error {

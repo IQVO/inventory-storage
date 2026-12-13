@@ -81,7 +81,7 @@ func (w *world) wireWave2(s *inboundhttp.Server, reservations *memory.Reservatio
 	w.wave2 = wave2State{
 		slots: slots,
 		bookInbound: &usecases.BookInboundReceiptLine{
-			Receive:         &usecases.ReceiveStock{Events: w.publisher, Clock: w.clock},
+			Receive:         &usecases.ReceiveStock{Events: w.publisher, Clock: w.clock, Staged: w.staged},
 			Hold:            holdStock,
 			ProcessedEvents: memory.NewProcessedEventRepo(),
 		},

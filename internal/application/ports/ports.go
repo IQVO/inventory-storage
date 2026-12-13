@@ -117,6 +117,10 @@ const (
 	// (ADR 0052): counted, owned, never usable. It replaces the former
 	// damaged_not_booked outcome, since a Damaged line is no longer dropped.
 	InboundReceiptOutcomeHeld = "held"
+	// InboundReceiptOutcomeStagedOverflow: a Good line the staged ledger
+	// refused because it would overflow the staged total (ADR 0058). It is
+	// deterministic, so the line is logged and committed past, never retried.
+	InboundReceiptOutcomeStagedOverflow = "staged_overflow"
 )
 
 // InboundReceiptMetrics records, in units, what the inbound-receiving

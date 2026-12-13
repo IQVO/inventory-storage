@@ -222,6 +222,7 @@ channels:
           - $ref: "#/components/messages/StockHeld"
           - $ref: "#/components/messages/StockReleased"
           - $ref: "#/components/messages/StockDispositioned"
+          - $ref: "#/components/messages/StagedHoldShortfall"
 
   warehouse.inventory.analytics:
     description: >
@@ -473,7 +474,8 @@ channels:
       `source=/warehouse/inbound-receiving`, `subject` = the receipt id. Only
       `com.warehouse.wms.inbound-receiving.receipt.ReceiptLineReceived` is acted
       on, and `ReceiptCartonReceived` creates or links Containers (ADR 0045,
-      0046; it never books a quantity); `ASNRegistered`, `ASNCancelled`, `DockAppointment*`, `ReceiptOpened`
+      0046; it never books a quantity), and `ReceiptLineHeld` books held Good
+      units as held stock (ADR 0058); `ASNRegistered`, `ASNCancelled`, `DockAppointment*`, `ReceiptOpened`
       and `ReceiptClosed` share the topic and are committed past untouched. The
       consumer always runs, under the stable group id
       `INBOUND_RECEIPT_CONSUMER_GROUP` (mandatory, as are `DATABASE_URL` and
@@ -506,6 +508,7 @@ channels:
         oneOf:
           - $ref: "#/components/messages/InboundReceivingReceiptLineReceived"
           - $ref: "#/components/messages/InboundReceivingReceiptCartonReceived"
+          - $ref: "#/components/messages/InboundReceivingReceiptLineHeld"
 
   warehouse.returns-processing.events:
     description: >
@@ -1082,7 +1085,6 @@ components:
                   qty_eaches: 4
               at: "2026-08-21T22:00:00Z"
     StockHeld:
-      x-no-consumer-reason: "pending: held-stock fact (ADR 0052); no consumer declared in any fleet spec yet"
       name: StockHeld
       title: Stock Held
       summary: A received quantity was held out of usable stock.
@@ -1118,7 +1120,6 @@ components:
               sscc: "003400000000000017"
               held_at: "2026-08-21T22:00:00Z"
     StockReleased:
-      x-no-consumer-reason: "pending: held-stock fact (ADR 0052); no consumer declared in any fleet spec yet"
       name: StockReleased
       title: Stock Released
       summary: A held quantity was released back to usable stock.
@@ -1151,7 +1152,6 @@ components:
               line_no: 2
               released_at: "2026-08-21T22:00:00Z"
     StockDispositioned:
-      x-no-consumer-reason: "pending: held-stock fact (ADR 0052); no consumer declared in any fleet spec yet"
       name: StockDispositioned
       title: Stock Dispositioned
       summary: A disposition was decided for a held unit.
@@ -1185,6 +1185,87 @@ components:
               asn_number: ASN-1
               line_no: 2
               decided_at: "2026-08-21T22:00:00Z"
+    StagedHoldShortfall:
+      name: StagedHoldShortfall
+      title: Staged Hold Shortfall
+      summary: A receiving hold asked for more units than were still staged.
+      description: >-
+        Raised when an inbound-receiving `ReceiptLineHeld` names more Good units than are still staged (received, not yet stowed) for the SKU and owner (ADR 0058). The staged units moved into held stock (`StockHeld`, `held_unit_id`); the shortfall was already stowed (or never staged) and is NOT held, so a person decides what to do with it. `held_unit_id` is absent when nothing was moved. Raised in the same transaction as the consumed message. Kafka key and `subject` are the SKU.
+      x-no-consumer-reason: "pending: receiving-hold shortfall (ADR 0058); exception-management has not declared a consumer yet"
+      contentType: application/cloudevents+json
+      tags:
+        - name: held-stock
+          description: Raised by the held-stock use cases (ADR 0052, ADR 0058).
+      payload:
+        $ref: "#/components/schemas/StagedHoldShortfallEvent"
+      examples:
+        - name: partly-stowed
+          summary: Two of five held units were still staged; three were already stowed.
+          payload:
+            specversion: "1.0"
+            id: 0b7c4a1e-2f3d-4e5a-8b6c-7d8e9f0a1b2c
+            source: /warehouse/inventory-storage
+            type: com.warehouse.wms.inventory-storage.stock.StagedHoldShortfall
+            subject: SKU-1
+            time: "2026-08-21T22:00:00Z"
+            datacontenttype: application/json
+            dataschema: urn:warehouse:inventory-storage:events:StagedHoldShortfall:v1
+            data:
+              sku: SKU-1
+              owner_ref: seller-a
+              reason: SUSPECT
+              receipt_id: R-1
+              asn_number: ASN-1
+              line_no: 2
+              requested_quantity: 5
+              moved_quantity: 2
+              shortfall_quantity: 3
+              held_unit_id: hu-1
+              at: "2026-08-21T22:00:00Z"
+    InboundReceivingReceiptLineHeld:
+      name: InboundReceivingReceiptLineHeld
+      title: Receipt Line Held (from inbound-receiving, consumed)
+      summary: Good units of a line already handed over are declared held; they become held stock.
+      description: >-
+        CONSUMED, not produced (ADR 0058; inbound-receiving ADR 0029): type
+        `com.warehouse.wms.inbound-receiving.receipt.ReceiptLineHeld`,
+        `source=/warehouse/inbound-receiving`, key = ASN number, `subject` =
+        the receipt id. `data` is `{receipt_id, asn_number, line_no, sku,
+        quantity, reason, owner_ref?, held_at}`; unknown fields are ignored.
+        The CloudEvents `id` is claimed in `processed_events` (consumer
+        `inbound-receipt-hold`) in the SAME transaction as HoldStock, which
+        saves a HeldUnit with the hold's `reason` (QC_PENDING or SUSPECT) and
+        raises `StockHeld` through the outbox. Each hold is its own fact;
+        `held_qty` on the receiving advice is never read. A redelivered `id` is
+        a no-op; an undecodable payload, an empty id, receipt id, line number or
+        `sku`, a non-positive `quantity`, another `reason` or an invalid
+        `owner_ref` is logged (WARN) and committed past.
+      contentType: application/cloudevents+json
+      tags:
+        - name: inbound-receiving
+          description: Consumed from inbound-receiving.
+      payload:
+        $ref: "#/components/schemas/InboundReceivingReceiptLineHeldEvent"
+      examples:
+        - name: qcPending
+          summary: 5 good units of SKU-1 held pending a quality check.
+          payload:
+            specversion: "1.0"
+            id: 7c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f
+            source: /warehouse/inbound-receiving
+            type: com.warehouse.wms.inbound-receiving.receipt.ReceiptLineHeld
+            subject: rcpt-223e4567-e89b-12d3-a456-426614174000
+            time: "2026-10-09T08:20:00Z"
+            datacontenttype: application/json
+            dataschema: urn:warehouse:inbound-receiving:events:ReceiptLineHeld:v1
+            data:
+              receipt_id: rcpt-223e4567-e89b-12d3-a456-426614174000
+              asn_number: ASN-1001
+              line_no: 1
+              sku: SKU-1
+              quantity: 5
+              reason: QC_PENDING
+              held_at: "2026-10-09T08:20:00Z"
     InboundReceivingReceiptCartonReceived:
       name: InboundReceivingReceiptCartonReceived
       title: Receipt Carton Received (from inbound-receiving, consumed)
@@ -3577,6 +3658,130 @@ components:
                   description: When it was decided (the service clock).
                   format: date-time
 
+    StagedHoldShortfallEvent:
+      description: CloudEvents envelope for a StagedHoldShortfall domain event (ADR 0058).
+      allOf:
+        - $ref: "#/components/schemas/CloudEventBase"
+        - type: object
+          required:
+            - type
+            - data
+          properties:
+            type:
+              type: string
+              description: Fixed event type for StagedHoldShortfall.
+              const: "com.warehouse.wms.inventory-storage.stock.StagedHoldShortfall"
+            subject:
+              type: string
+              description: The SKU (also the Kafka key).
+            dataschema:
+              type: string
+              description: urn:warehouse:inventory-storage:events:StagedHoldShortfall:v1
+              pattern: "^urn:warehouse:inventory-storage:events:StagedHoldShortfall:v1$"
+            data:
+              type: object
+              required: [sku, reason, receipt_id, asn_number, line_no, requested_quantity, moved_quantity, shortfall_quantity, at]
+              properties:
+                sku:
+                  type: string
+                  description: The SKU of the held line.
+                owner_ref:
+                  type: string
+                  description: The owner of the stock; absent for fleet-owned stock.
+                reason:
+                  type: string
+                  description: The receiving hold reason.
+                  enum: [QC_PENDING, SUSPECT]
+                receipt_id:
+                  type: string
+                  description: The inbound receipt of the held line.
+                asn_number:
+                  type: string
+                  description: The ASN of the receipt.
+                line_no:
+                  type: integer
+                  description: The receipt line.
+                  minimum: 1
+                requested_quantity:
+                  type: integer
+                  description: Eaches the hold named.
+                  minimum: 1
+                moved_quantity:
+                  type: integer
+                  description: Eaches that were still staged and are now held.
+                  minimum: 0
+                shortfall_quantity:
+                  type: integer
+                  description: Eaches not held (already stowed or never staged).
+                  minimum: 1
+                held_unit_id:
+                  type: string
+                  description: The held unit the moved eaches went to; absent when nothing moved.
+                at:
+                  type: string
+                  description: When the hold was booked (the service clock).
+                  format: date-time
+
+    InboundReceivingReceiptLineHeldEvent:
+      type: object
+      description: >
+        CloudEvents 1.0 envelope of ReceiptLineHeld as consumed here (not
+        composed from CloudEventBase, whose `source` is this service's own).
+      required: [specversion, id, source, type, subject, time, datacontenttype, data]
+      properties:
+        specversion:
+          type: string
+          enum: ["1.0"]
+        id:
+          type: string
+          description: CloudEvents id; the dedupe key (claimed in processed_events).
+        source:
+          type: string
+          enum: ["/warehouse/inbound-receiving"]
+        type:
+          type: string
+          const: "com.warehouse.wms.inbound-receiving.receipt.ReceiptLineHeld"
+        subject:
+          type: string
+          description: The receipt id.
+        time:
+          type: string
+          format: date-time
+        datacontenttype:
+          type: string
+          enum: ["application/json"]
+        dataschema:
+          type: string
+          description: urn:warehouse:inbound-receiving:events:ReceiptLineHeld:v1
+        data:
+          type: object
+          description: Unknown fields are ignored (forward compatible).
+          required: [receipt_id, asn_number, line_no, sku, quantity, reason, held_at]
+          properties:
+            receipt_id:
+              type: string
+            asn_number:
+              type: string
+            line_no:
+              type: integer
+              minimum: 1
+            sku:
+              type: string
+            quantity:
+              type: integer
+              minimum: 1
+              description: The Good units held by this hold.
+            reason:
+              type: string
+              enum: [QC_PENDING, SUSPECT]
+            owner_ref:
+              type: string
+              maxLength: 64
+              description: Owner of the stock; absent means fleet-owned.
+            held_at:
+              type: string
+              format: date-time
+              description: Not read; StockHeld is stamped by this service's clock.
     InboundReceivingReceiptCartonReceivedEvent:
       type: object
       description: >

@@ -9,6 +9,7 @@ import (
 	"github.com/claudioed/inventory-storage/internal/adapters/outbound/postgres"
 	"github.com/claudioed/inventory-storage/internal/adapters/outbound/system"
 	"github.com/claudioed/inventory-storage/internal/adapters/outbound/telemetry"
+	"github.com/claudioed/inventory-storage/internal/application/ports"
 	"github.com/claudioed/inventory-storage/internal/application/usecases"
 )
 
@@ -39,26 +40,7 @@ func buildInboundReceiptConsumer(
 	if err != nil {
 		return noopTransferConsumer(), err
 	}
-	processed := postgres.NewProcessedEventRepo(set.pool)
-	linker := set.containerLinker(system.Clock{})
-	book := &usecases.BookInboundReceiptLine{
-		Receive: &usecases.ReceiveStock{Events: set.publisher, Clock: system.Clock{}, UnitOfWork: set.uow},
-		// A Damaged line is held, not dropped (ADR 0052): same claim, same
-		// transaction, same outbox.
-		Hold:            set.holdStock(system.Clock{}),
-		ProcessedEvents: processed,
-		UnitOfWork:      set.uow,
-		Metrics:         metrics,
-		HeldMetrics:     set.heldMetrics,
-		// The line booking is the bound on containers (ADR 0045): it is stored
-		// and the cartons waiting for it are settled in the same transaction.
-		Bookings: set.bookings,
-		Linker:   linker,
-	}
-	consumer := inboundkafka.NewInboundReceiptConsumer(cfg.kafkaBrokers, cfg.inboundReceiptConsumerGroup, book, logger)
-	// ReceiptCartonReceived rides the same consumer, group and topic: it
-	// creates or links Containers and never books a quantity (ADR 0045).
-	consumer.Carton = &usecases.LinkReceiptCarton{ProcessedEvents: processed, Pending: set.pendingLinks, Linker: linker, Held: set.held, UnitOfWork: set.uow}
+	consumer := newInboundReceiptConsumer(logger, cfg, set, metrics)
 	logger.Info("inbound-receiving receipt consumer configured",
 		"topic", inboundkafka.InboundReceivingTopic, "consumer_group", cfg.inboundReceiptConsumerGroup)
 
@@ -79,4 +61,34 @@ func buildInboundReceiptConsumer(
 			}
 		},
 	}, nil
+}
+
+// newInboundReceiptConsumer builds the consumer and its use cases (split out
+// of buildInboundReceiptConsumer so the composition tests can inspect them).
+func newInboundReceiptConsumer(logger *slog.Logger, cfg config, set adapterSet, metrics ports.InboundReceiptMetrics) *inboundkafka.InboundReceiptConsumer {
+	processed := postgres.NewProcessedEventRepo(set.pool)
+	linker := set.containerLinker(system.Clock{})
+	book := &usecases.BookInboundReceiptLine{
+		Receive: set.receiveStock(system.Clock{}),
+		// A Damaged line is held, not dropped (ADR 0052): same claim, same
+		// transaction, same outbox.
+		Hold:            set.holdStock(system.Clock{}),
+		ProcessedEvents: processed,
+		UnitOfWork:      set.uow,
+		Metrics:         metrics,
+		HeldMetrics:     set.heldMetrics,
+		// The line booking is the bound on containers (ADR 0045): it is stored
+		// and the cartons waiting for it are settled in the same transaction.
+		Bookings: set.bookings,
+		Linker:   linker,
+	}
+	consumer := inboundkafka.NewInboundReceiptConsumer(cfg.kafkaBrokers, cfg.inboundReceiptConsumerGroup, book, logger)
+	// ReceiptCartonReceived rides the same consumer, group and topic: it
+	// creates or links Containers and never books a quantity (ADR 0045).
+	consumer.Carton = &usecases.LinkReceiptCarton{ProcessedEvents: processed, Pending: set.pendingLinks, Linker: linker, Held: set.held, UnitOfWork: set.uow}
+	// ReceiptLineHeld rides the same consumer, group and topic: the held Good
+	// units of a line become HELD stock, never usable (ADR 0058).
+	// Only what is still staged is held; the rest is reported (ADR 0058).
+	consumer.Hold = set.holdInboundReceiptLine(system.Clock{}, processed)
+	return consumer
 }

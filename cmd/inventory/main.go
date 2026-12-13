@@ -99,6 +99,11 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// inventory.staged_stow_overdraw_units: stows with nothing staged (ADR 0058).
+	adapters.stagedMetrics, err = telemetry.NewStagedStockMetrics()
+	if err != nil {
+		return err
+	}
 
 	// readiness gates GET /readyz (ADR-0020 §graceful shutdown): the drain
 	// gate (SetNotReady is called as the FIRST step of the shutdown
