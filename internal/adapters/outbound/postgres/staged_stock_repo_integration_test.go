@@ -41,20 +41,7 @@ func TestStagedStockRepo_LockSerialisesConcurrentDraws(t *testing.T) {
 	locked := make(chan struct{})
 	release := make(chan struct{})
 	first := make(chan error, 1)
-	go func() {
-		first <- uow.Execute(ctx, func(ctx context.Context) error {
-			s, err := repo.Lock(ctx, "SKU-STG-C", "")
-			if err != nil {
-				return err
-			}
-			close(locked)
-			<-release
-			if _, _, err := s.Stow(3); err != nil {
-				return err
-			}
-			return repo.Save(ctx, s)
-		})
-	}()
+	go func() { first <- uow.Execute(ctx, stowWhileLocked(repo, locked, release)) }()
 	<-locked
 	second := make(chan [2]int, 1)
 	secondErr := make(chan error, 1)
@@ -94,5 +81,22 @@ func TestStagedStockRepo_LockSerialisesConcurrentDraws(t *testing.T) {
 		return err
 	}); err != nil || left.Quantity() != 0 {
 		t.Fatalf("left %v, %v", left, err)
+	}
+}
+
+// stowWhileLocked locks the row, signals locked, waits for release, then
+// stows 3.
+func stowWhileLocked(repo *postgres.StagedStockRepo, locked, release chan struct{}) func(context.Context) error {
+	return func(ctx context.Context) error {
+		s, err := repo.Lock(ctx, "SKU-STG-C", "")
+		if err != nil {
+			return err
+		}
+		close(locked)
+		<-release
+		if _, _, err := s.Stow(3); err != nil {
+			return err
+		}
+		return repo.Save(ctx, s)
 	}
 }
