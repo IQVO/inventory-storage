@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 
 	"github.com/claudioed/inventory-storage/internal/application/ports"
 	"github.com/claudioed/inventory-storage/internal/domain/shared"
@@ -217,6 +218,11 @@ func (l InboundReceiptLine) validate() (shared.SKU, shared.Quantity, shared.Owne
 	qty, err := shared.NewPositiveQuantity(l.Quantity)
 	if err != nil {
 		return "", 0, "", err
+	}
+	if l.Quantity > math.MaxInt32 {
+		// held_stock.quantity and receipt_line_bookings.booked_eaches are
+		// INTEGER: such a line could never be booked, so it is malformed.
+		return "", 0, "", errors.New("a receipt line quantity must not exceed 2147483647")
 	}
 	if l.Condition != InboundConditionGood && l.Condition != InboundConditionDamaged {
 		return "", 0, "", fmt.Errorf("unknown condition %q", l.Condition)
