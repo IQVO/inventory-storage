@@ -70,7 +70,11 @@ and `SUSPECT` for this.
    is read `SELECT ... FOR UPDATE` inside the use case's transaction, so a
    concurrent stow and hold of one key serialise; the lock is
    transaction-scoped, never session-scoped, so it is safe behind PgBouncer
-   transaction pooling.
+   transaction pooling. **Lock order:** every stow draws (locks the staged
+   row) BEFORE it writes a bin, the bin level row or the stock unit, and the
+   receipt and the hold take only the staged row and the outbox, so no two
+   of them wait on each other in a cycle (a `40P01` deadlock would surface as
+   a 500).
 7. **A hold moves only what is staged.** `HoldInboundReceiptLine` moves
    `min(quantity, staged)` of the line's (SKU, owner) into the `HeldUnit`
    (none when nothing is staged) and raises the new additive
