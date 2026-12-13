@@ -1,6 +1,7 @@
 package http
 
 import (
+	"math"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -8,6 +9,11 @@ import (
 	"github.com/claudioed/inventory-storage/internal/domain/shared"
 	"github.com/claudioed/inventory-storage/internal/domain/stock"
 )
+
+// maxReceiptQuantity is the int32 wire bound of ReceiveStockRequest.quantity,
+// like every sibling quantity (the stock_units and held_stock columns are
+// INTEGER).
+const maxReceiptQuantity = math.MaxInt32
 
 // handleReceiveStock backs POST /stock-receipts.
 func (s *Server) handleReceiveStock(w http.ResponseWriter, r *http.Request) {
@@ -24,6 +30,10 @@ func (s *Server) handleReceiveStock(w http.ResponseWriter, r *http.Request) {
 	qty, err := shared.NewPositiveQuantity(req.Quantity)
 	if err != nil {
 		writeError(w, r, err)
+		return
+	}
+	if req.Quantity > maxReceiptQuantity {
+		writeProblem(w, http.StatusUnprocessableEntity, problemQuantityOutOfRange, "quantity must not exceed 2147483647", r.URL.Path)
 		return
 	}
 

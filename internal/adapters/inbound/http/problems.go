@@ -30,6 +30,7 @@ var (
 	problemCountedQuantityRequired = register("counted-quantity-required", "countedQuantity is required", http.StatusBadRequest, classFinal)
 	problemCapacityRequired        = register("capacity-required", "capacity is required", http.StatusBadRequest, classFinal)
 	problemCapacityOutOfRange      = register("capacity-out-of-range", "Bin capacity is out of range", http.StatusUnprocessableEntity, classFinal)
+	problemQuantityOutOfRange      = register("quantity-out-of-range", "Quantity is out of range", http.StatusUnprocessableEntity, classFinal)
 	problemQuantityAndCases        = register("quantity-and-cases-exclusive", "quantity and cases are mutually exclusive", http.StatusBadRequest, classFinal)
 	problemMissingDemandRef        = register("missing-demand-ref", "demandRef is required", http.StatusBadRequest, classFinal)
 	problemMissingDemandRefQuery   = register("missing-demand-ref", "demandRef query parameter is required", http.StatusBadRequest, classFinal)

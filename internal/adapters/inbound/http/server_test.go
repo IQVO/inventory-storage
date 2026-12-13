@@ -24,6 +24,7 @@ type testServer struct {
 	stock           *memory.StockRepo
 	locations       *memory.LocationRepo
 	classifications *memory.ProductClassificationRepo
+	staged          *memory.StagedStockRepo
 }
 
 func newTestServer() testServer {
@@ -33,9 +34,10 @@ func newTestServer() testServer {
 	classificationRepo := memory.NewProductClassificationRepo()
 	publisher := events.NewBufferedPublisher()
 	clock := memory.NewFixedClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	staged := memory.NewStagedStockRepo()
 
 	s := &inboundhttp.Server{
-		ReceiveStock:               &usecases.ReceiveStock{Events: publisher, Clock: clock},
+		ReceiveStock:               &usecases.ReceiveStock{Events: publisher, Clock: clock, Staged: staged},
 		StowStock:                  &usecases.StowStock{Stock: stockRepo, Locations: locationRepo, Events: publisher, Clock: clock},
 		ReserveStock:               &usecases.ReserveStock{Stock: stockRepo, Reservations: reservationRepo, Events: publisher, Clock: clock},
 		RevokeReservation:          &usecases.RevokeReservation{Stock: stockRepo, Reservations: reservationRepo, Events: publisher, Clock: clock},
@@ -48,7 +50,7 @@ func newTestServer() testServer {
 		Classifications:            classificationRepo,
 	}
 
-	return testServer{handler: inboundhttp.NewRouter(s, nil, ""), stock: stockRepo, locations: locationRepo, classifications: classificationRepo}
+	return testServer{handler: inboundhttp.NewRouter(s, nil, ""), stock: stockRepo, locations: locationRepo, classifications: classificationRepo, staged: staged}
 }
 
 // seedClassification writes a classification into the local copy, the way
