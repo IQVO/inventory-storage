@@ -59,6 +59,11 @@ func buildInboundReceiptConsumer(
 	// ReceiptCartonReceived rides the same consumer, group and topic: it
 	// creates or links Containers and never books a quantity (ADR 0045).
 	consumer.Carton = &usecases.LinkReceiptCarton{ProcessedEvents: processed, Pending: set.pendingLinks, Linker: linker, Held: set.held, UnitOfWork: set.uow}
+	// ReceiptLineHeld rides the same consumer, group and topic: the held Good
+	// units of a line become HELD stock, never usable (ADR 0058).
+	consumer.Hold = &usecases.HoldInboundReceiptLine{
+		Hold: set.holdStock(system.Clock{}), ProcessedEvents: processed, UnitOfWork: set.uow, HeldMetrics: set.heldMetrics,
+	}
 	logger.Info("inbound-receiving receipt consumer configured",
 		"topic", inboundkafka.InboundReceivingTopic, "consumer_group", cfg.inboundReceiptConsumerGroup)
 
