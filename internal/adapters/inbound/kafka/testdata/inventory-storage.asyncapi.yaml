@@ -1082,7 +1082,6 @@ components:
                   qty_eaches: 4
               at: "2026-08-21T22:00:00Z"
     StockHeld:
-      x-no-consumer-reason: "pending: held-stock fact (ADR 0052); no consumer declared in any fleet spec yet"
       name: StockHeld
       title: Stock Held
       summary: A received quantity was held out of usable stock.
@@ -1118,7 +1117,6 @@ components:
               sscc: "003400000000000017"
               held_at: "2026-08-21T22:00:00Z"
     StockReleased:
-      x-no-consumer-reason: "pending: held-stock fact (ADR 0052); no consumer declared in any fleet spec yet"
       name: StockReleased
       title: Stock Released
       summary: A held quantity was released back to usable stock.
@@ -1151,7 +1149,6 @@ components:
               line_no: 2
               released_at: "2026-08-21T22:00:00Z"
     StockDispositioned:
-      x-no-consumer-reason: "pending: held-stock fact (ADR 0052); no consumer declared in any fleet spec yet"
       name: StockDispositioned
       title: Stock Dispositioned
       summary: A disposition was decided for a held unit.
