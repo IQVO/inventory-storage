@@ -3,6 +3,7 @@ package usecases_test
 import (
 	"context"
 	"errors"
+	"math"
 	"testing"
 
 	"github.com/claudioed/inventory-storage/internal/adapters/outbound/memory"
@@ -102,9 +103,11 @@ func TestHoldInboundReceiptLine_MalformedHoldsAreDeterministic(t *testing.T) {
 		"no line number": func(h *usecases.InboundReceiptHold) { h.LineNo = 0 },
 		"empty sku":      func(h *usecases.InboundReceiptHold) { h.SKU = "" },
 		"zero quantity":  func(h *usecases.InboundReceiptHold) { h.Quantity = 0 },
-		"damaged reason": func(h *usecases.InboundReceiptHold) { h.Reason = "DAMAGED" },
-		"unknown reason": func(h *usecases.InboundReceiptHold) { h.Reason = "BROKEN" },
-		"invalid owner":  func(h *usecases.InboundReceiptHold) { h.OwnerRef = " " },
+		// held_stock.quantity is INTEGER: a held unit can never hold more.
+		"quantity above int32": func(h *usecases.InboundReceiptHold) { h.Quantity = math.MaxInt32 + 1 },
+		"damaged reason":       func(h *usecases.InboundReceiptHold) { h.Reason = "DAMAGED" },
+		"unknown reason":       func(h *usecases.InboundReceiptHold) { h.Reason = "BROKEN" },
+		"invalid owner":        func(h *usecases.InboundReceiptHold) { h.OwnerRef = " " },
 	}
 	for name, mutate := range cases {
 		t.Run(name, func(t *testing.T) {

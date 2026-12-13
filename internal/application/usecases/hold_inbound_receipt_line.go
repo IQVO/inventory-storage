@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 
 	"github.com/claudioed/inventory-storage/internal/application/ports"
 	"github.com/claudioed/inventory-storage/internal/domain/shared"
@@ -152,6 +153,10 @@ func (h InboundReceiptHold) validate() (stock.HeldSource, stock.HoldReason, erro
 	qty, err := shared.NewPositiveQuantity(h.Quantity)
 	if err != nil {
 		return stock.HeldSource{}, "", err
+	}
+	if h.Quantity > math.MaxInt32 {
+		// held_stock.quantity is INTEGER: such a unit could never be saved.
+		return stock.HeldSource{}, "", errors.New("a receiving hold quantity must not exceed 2147483647")
 	}
 	reason, err := stock.ParseReceivingHoldReason(h.Reason)
 	if err != nil {

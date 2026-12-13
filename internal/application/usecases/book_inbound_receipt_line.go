@@ -137,6 +137,15 @@ func (uc *BookInboundReceiptLine) Execute(ctx context.Context, l InboundReceiptL
 		outcome = LineBooked
 		return uc.recordBooking(ctx, l, sku, owner, qty)
 	})
+	if errors.Is(err, stock.ErrStagedQuantityOverflow) {
+		// Deterministic: a redelivery would be refused the same way. The
+		// claim rolled back with the line; it is counted and reported as
+		// malformed so the consumer commits past it (ADR 0058).
+		if uc.Metrics != nil {
+			uc.Metrics.InboundReceiptUnits(ctx, ports.InboundReceiptOutcomeStagedOverflow, qty.Int())
+		}
+		return "", fmt.Errorf("%w: %w", ErrMalformedInboundReceiptLine, err)
+	}
 	if err != nil {
 		return "", err
 	}
