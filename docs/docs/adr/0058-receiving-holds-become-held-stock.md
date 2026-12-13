@@ -4,7 +4,7 @@ slug: /adr/0058
 title: "0058. Receiving holds become held stock: consume ReceiptLineHeld"
 sidebar_label: "0058. Receiving holds become held stock"
 sidebar_position: 58
-description: "ADR 0058: inventory-storage consumes inbound-receiving's ReceiptLineHeld (inbound-receiving ADR 0029) on the existing inbound receipt consumer and books the held Good units as a HeldUnit with the hold's reason (QC_PENDING or SUSPECT) through HoldStock, claim and outbox in one transaction. Each hold is its own fact. The receiving advice's held_qty is never read. Units already stowed or reserved are not reconciled yet."
+description: "ADR 0058: inventory-storage consumes inbound-receiving's ReceiptLineHeld (inbound-receiving ADR 0029) on the existing inbound receipt consumer and books the held Good units as a HeldUnit with the hold's reason (QC_PENDING or SUSPECT) through HoldStock, claim and outbox in one transaction. Each hold is its own fact. The receiving advice's held_qty is never read. Only units still staged (received, not yet stowed; a persisted ledger per SKU and owner) move into the hold; the stowed rest is reported by StagedHoldShortfall."
 ---
 
 # 0058. Receiving holds become held stock: consume ReceiptLineHeld
@@ -56,7 +56,34 @@ and `SUSPECT` for this.
    quantity, another reason or an invalid owner is logged and committed past.
    A transient error is retried. A `ReceiptLineHeld` on a consumer with no
    holder wired is an error and is retried, never dropped.
-6. **No new states.** The held unit is HELD (no usable quantity, never
+6. **A staged stock ledger.** The units received and not yet stowed are kept
+   per (SKU, owner) in `staged_stock` (migration 0045, aggregate
+   `stock.StagedStock`, quantity never negative). Every receipt adds to it in
+   the same transaction as its `StockReceived`: a Good inbound line (the
+   line's owner), a return line (fleet-owned: the return carries no owner),
+   `POST /stock-receipts` (fleet-owned) and a RELEASE disposition (the held
+   unit's owner). The stows that place received goods draw from it:
+   `StowStock` (fleet-owned), the first stow of a sealed container (its owner)
+   and `FillTote` (the command's owner). Moves of stock already in a bin
+   (`StowTote`, a container restow, `BreakCase`, relocation, replenishment)
+   and the transfer stow (its own STAGED transfer receipt) never draw. The row
+   is read `SELECT ... FOR UPDATE` inside the use case's transaction, so a
+   concurrent stow and hold of one key serialise; the lock is
+   transaction-scoped, never session-scoped, so it is safe behind PgBouncer
+   transaction pooling.
+7. **A hold moves only what is staged.** `HoldInboundReceiptLine` moves
+   `min(quantity, staged)` of the line's (SKU, owner) into the `HeldUnit`
+   (none when nothing is staged) and raises the new additive
+   `com.warehouse.wms.inventory-storage.stock.StagedHoldShortfall` for the
+   rest (`requested_quantity`, `moved_quantity`, `shortfall_quantity`,
+   `held_unit_id` when something moved; key = subject = SKU), in the same unit
+   of work as the claim. The shortfall was already stowed or reserved: it
+   stays where it is and a person decides. `DiscrepancyDetected` is not reused:
+   it is bin-scoped (`bin_id`, `counted`, `system`) and the shortfall has no
+   bin. Rejected: booking the hold in full (the stowed part would be counted
+   twice) and holding from bins (the fact names no bin, so it would pick
+   arbitrary ones).
+8. **No new states.** The held unit is HELD (no usable quantity, never
    reservable) until a disposition (RELEASE, RETURN_TO_VENDOR, SCRAP, REWORK)
    settles it, exactly as for a Damaged line. exception-management already
    opens a case on `StockHeld`, whatever the reason.
@@ -66,15 +93,21 @@ and `SUSPECT` for this.
 - Good units receiving holds no longer become available-to-promise through
   this service's books: they are visible in `GET /held-stock` and in MCP
   `list_held_stock`, and settled by a disposition.
-- **Not reconciled yet.** A staged receipt is not a persisted aggregate here:
-  `ReceiveStock` only raises `StockReceived`, and the quantity becomes a
-  `StockUnit` when an operator stows it. This service therefore cannot tell
-  how much of a held line is still unstowed, or move a stowed or reserved part
-  out of its bin. The hold is booked in full; if the same units are also
-  stowed, they are counted twice until a cycle count or a disposition corrects
-  it. Splitting the stowed or reserved part off (and raising a discrepancy for
-  it) needs a per-line staged ledger and is left open; `DiscrepancyDetected`
-  is bin-scoped and does not fit a receipt line.
+- A held unit is never also stowable: only staged units move into a hold, so
+  nothing is counted twice. The part of a hold that was already stowed is
+  reported by `StagedHoldShortfall` (with `x-no-consumer-reason` until
+  exception-management declares it) and stays usable until a person acts.
+- **The ledger starts empty.** There is no history to backfill it from, so
+  stock received before migration 0045 is not staged: a hold of such a line
+  moves nothing and reports the whole quantity as shortfall.
+- **A stow stays lenient.** A stow with nothing (or too little) staged is
+  never refused: the ledger is floored at zero and the units it could not draw
+  are counted in `inventory.staged_stow_overdraw_units`, the only place the
+  gap shows. Expect it to be non-zero while pre-ledger staged stock is
+  stowed.
+- The ledger is per (SKU, owner), not per receipt line: a hold of one line
+  can move units staged by another line of the same SKU and owner. They are
+  the same goods for every stock question this service answers.
 - The stale `x-no-consumer-reason` on `StockHeld`, `StockReleased` and
   `StockDispositioned` is removed: exception-management declares all three.
 - inbound-receiving keeps an `x-no-consumer-reason` on `ReceiptLineHeld` until

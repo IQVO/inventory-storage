@@ -62,7 +62,9 @@ flowchart LR
     HIL["HoldInboundReceiptLine"]:::command
     HU["HeldUnit<br/>QC_PENDING or SUSPECT"]:::aggregate
     SH["StockHeld"]:::event
-    H10["Held units already stowed or<br/>reserved are not reconciled"]:::hotspot
+    SST["StagedStock<br/>received, not yet stowed"]:::aggregate
+    SHS["StagedHoldShortfall"]:::event
+    H10["Resolved: a hold moves only staged units,<br/>the stowed rest is reported (ADR 0058)"]:::decided
     H1["Bin id never checked against<br/>facility-layout slot catalogue"]:::hotspot
     H2["Fragile, Oversized, HighValue<br/>have no placement rule"]:::hotspot
     H3["Decided 2026-10-06: default LOCATION_LOOKUP_MODE<br/>kept permissive (ADR 0013/0020)<br/>removed by ADR 0042: kafka or http only"]:::decided
@@ -77,7 +79,8 @@ flowchart LR
     SS --> BIN
     SU --> IS
     SU --> LR
-    IR --> HIL --> HU --> SH
+    IR --> HIL --> SST --> HU --> SH
+    HIL --> SHS
     HIL -.- H10
     RB -.- H1
     PLC -.- H2
@@ -249,5 +252,5 @@ Omitted: the clean-count branch (only `CycleCountCompleted` with
 | H6 | The `ReserveStock` replay guard is best-effort under concurrency | code comment on `activeReservationFor` in `reserve_stock.go` |
 | H7 | **Decided 2026-10-07 (audit decision 18; supersedes the counting of 17a for line-aware work): confirm-pick is event-driven and PER LINE** ([ADR 0036](/docs/adr/0036), builds on ADR 0035) — picks are confirmed from fulfillment-execution's `TaskCompleted` (PICK, `order_ref`, `line_no`), never a sync REST/MCP call. order-management sends `lineNo` on `POST /reservations`, the Reservation stores it (`reservations.line_no`) and the event carries the task's `line_no`, so the consumer confirms exactly the ACTIVE reservation of (`order_ref`, `line_no`); the order's other lines stay ACTIVE. This closes ADR 0035's "one pick early" edge for line-aware events. The ADR 0035 counting (`order_pick_progress`, confirm on the order's LAST pick, never early) remains as the backward-compatible fallback for events without `line_no` and reservations with a NULL `line_no`. An expired one is skipped and counted | [ADR 0036](/docs/adr/0036), [ADR 0035](/docs/adr/0035), [Context Relationships](./context-relationships.md) |
 | H8 | Cycle-count overage is reported, never reconciled | `run_cycle_count.go` comment; [Use Cases](./use-cases.md) |
-| H10 | A receiving hold (`ReceiptLineHeld`) is booked in full as a `HeldUnit`; a staged receipt is not persisted per line, so units of the line already stowed or reserved are not split off or reported | [ADR 0058](/docs/adr/0058) |
 | H9 | Short picks are not modelled: a Task carries no SKU or quantity, so a confirmed line's whole reserved quantity is picked (per-line identity, ADR 0036, makes partial picks expressible, but they still need per-line quantities in wes-work-planning's WorkUnit and fulfillment-execution's Task, and a business rule no ADR specifies) | [ADR 0035](/docs/adr/0035), [ADR 0036](/docs/adr/0036) |
+| H10 | ~~A receiving hold is booked in full, so units already stowed are counted twice~~ **Resolved 2026-12-13**: a persisted staged stock ledger per (SKU, owner); a hold moves only the staged units and `StagedHoldShortfall` reports the rest; a stow stays lenient and counts its overdraw | [ADR 0058](/docs/adr/0058) |
