@@ -13,8 +13,8 @@ import (
 	"github.com/claudioed/inventory-storage/internal/domain/stock"
 )
 
-// Every stow takes the staged row lock BEFORE it writes a bin (ADR 0058,
-// reviewer F6): two stows that took them in opposite orders could deadlock.
+// Every stow takes the staged row lock BEFORE it writes a bin (ADR 0058
+// decision 6): two stows that took them in opposite orders could deadlock.
 
 type lockOrder struct{ steps []string }
 

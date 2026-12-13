@@ -114,7 +114,7 @@ func TestStagedStock_AcceptsASingleUnit(t *testing.T) {
 }
 
 // The staged total is a BIGINT: a receipt that would wrap it is refused and
-// changes nothing (reviewer probes L1, L4). A total above int32 is valid.
+// changes nothing, the RELEASE restage included. A total above int32 is valid.
 func TestStagedStock_ReceiveRefusesASumThatWouldOverflow(t *testing.T) {
 	cases := []struct {
 		name         string
@@ -125,8 +125,8 @@ func TestStagedStock_ReceiveRefusesASumThatWouldOverflow(t *testing.T) {
 		{name: "above the int32 range is valid", staged: math.MaxInt32, n: 1, wantQuantity: math.MaxInt32 + 1},
 		{name: "up to the maximum", staged: math.MaxInt64 - 1, n: 1, wantQuantity: math.MaxInt64},
 		{name: "one past the maximum", staged: math.MaxInt64, n: 1, wantErr: true, wantQuantity: math.MaxInt64},
-		{name: "a sum that would wrap (L1)", staged: math.MaxInt64 - 10, n: 100, wantErr: true, wantQuantity: math.MaxInt64 - 10},
-		{name: "a restage onto a near-full row (L4)", staged: math.MaxInt64 - 1, n: 5, wantErr: true, wantQuantity: math.MaxInt64 - 1},
+		{name: "a sum that would wrap", staged: math.MaxInt64 - 10, n: 100, wantErr: true, wantQuantity: math.MaxInt64 - 10},
+		{name: "a restage onto a near-full row", staged: math.MaxInt64 - 1, n: 5, wantErr: true, wantQuantity: math.MaxInt64 - 1},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

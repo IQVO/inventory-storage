@@ -8,8 +8,7 @@ import (
 
 // The two Kafka receipt consumers must stage into the adapter set's ledger,
 // and the ReceiptLineHeld handler must hold only what is staged: a builder
-// that drops the ledger silently brings back the double count (reviewer
-// mutants M1, M2, M3).
+// that drops the ledger silently brings back the double count (ADR 0058).
 func TestNewInboundReceiptConsumer_WiresTheStagedLedgerIntoTheReceiptAndTheHold(t *testing.T) {
 	set := stagedAdapters()
 	cfg := config{kafkaBrokers: []string{"127.0.0.1:1"}, inboundReceiptConsumerGroup: "wiring-test"}

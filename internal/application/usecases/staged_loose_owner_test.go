@@ -4,8 +4,8 @@ import (
 	"testing"
 )
 
-// A loose stow of a seller's units draws the seller's staged row (B-IS-R5,
-// reviewer F5): afterwards a seller's hold of the same units finds nothing
+// A loose stow of a seller's units draws the seller's staged row (ADR 0058):
+// afterwards a seller's hold of the same units finds nothing
 // staged, so nothing already in a bin is held a second time.
 func TestStowStock_ASellersLooseStowDrawsTheSellersRow(t *testing.T) {
 	w := newStagedWorld(t)

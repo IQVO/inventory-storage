@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// The loose stow carries an optional ownerRef (B-IS-R5): a valid one stows
+// The loose stow carries an optional ownerRef (ADR 0058): a valid one stows
 // the seller's units, an invalid one is refused, none is fleet-owned.
 func TestStowStock_TheOptionalOwnerRef(t *testing.T) {
 	ts := newTestServer()

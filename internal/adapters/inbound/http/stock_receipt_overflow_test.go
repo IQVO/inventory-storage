@@ -48,7 +48,7 @@ func TestReceiveStock_AReceiptThatWouldOverflowTheStagedTotalIs409(t *testing.T)
 }
 
 // A RELEASE whose restage would overflow the staged total is a 409 and the
-// unit stays HELD (reviewer probe L4 at the edge).
+// unit stays HELD (ADR 0058: the restage goes through the same guarded Receive).
 func TestDecideHeldDisposition_AReleaseThatWouldOverflowIs409AndStaysHeld(t *testing.T) {
 	hs := newHeldServer()
 	id := hs.seed(t, 1, "SKU-1", 5, stock.ReasonDamaged, 0)

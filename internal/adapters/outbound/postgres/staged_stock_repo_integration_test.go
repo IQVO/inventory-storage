@@ -85,7 +85,7 @@ func TestStagedStockRepo_LockSerialisesConcurrentDraws(t *testing.T) {
 	}
 }
 
-// A staged total past the int32 range round-trips (reviewer probe L2): the
+// A staged total past the int32 range round-trips (ADR 0058): the
 // column is BIGINT, so a Save never fails to encode a valid total.
 func TestStagedStockRepo_ATotalAboveInt32RoundTrips(t *testing.T) {
 	pool := outboxDB(t)

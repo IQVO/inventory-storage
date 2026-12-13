@@ -10,8 +10,8 @@ import (
 	"github.com/claudioed/inventory-storage/internal/domain/stock"
 )
 
-// The ledger key on every non-fleet path (reviewer F3, F4: mutants M5, M6,
-// M7, M8, M11). The row of (SKU, owner) is the one a receipt adds to, a stow
+// The ledger key on every non-fleet path (ADR 0058). The row of (SKU, owner)
+// is the one a receipt adds to, a stow
 // draws from and a hold moves from; another owner's row is never touched.
 
 func stagedOf(t *testing.T, repo *memory.StagedStockRepo, sku shared.SKU, owner shared.OwnerRef) int {

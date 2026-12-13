@@ -43,7 +43,7 @@ func (m *overflowCount) InboundReceiptUnits(_ context.Context, outcome string, u
 
 // A line the staged ledger refuses is deterministic: retrying it can never
 // succeed, so it is malformed. It is logged, counted and committed past, and
-// the line after it is still booked (reviewer F1b: never a poison message).
+// the line after it is still booked (never a poison message; ADR 0058).
 func TestInboundReceiptConsumer_ALineThatOverflowsTheStagedTotalIsCommittedPast(t *testing.T) {
 	f := newReceiptFixture(0,
 		receiptMsg(0, receiptCE(t, "ce-big", typeReceiptLineReceived, lineData("SKU-1", 5, "Good"))),
