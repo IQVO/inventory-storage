@@ -365,8 +365,9 @@ paths:
                 state: AVAILABLE
         "400":
           description: >
-            Malformed JSON body, or SKU/binId missing (either scan absent,
-            including the domain-level stow-requires-both invariant).
+            Malformed JSON body, SKU/binId missing (either scan absent,
+            including the domain-level stow-requires-both invariant), or an
+            invalid ownerRef (invalid-owner-ref).
             A missing or malformed Idempotency-Key header is also a 400 (idempotency-key-required / idempotency-key-invalid).
           content:
             application/problem+json:
@@ -3875,6 +3876,15 @@ components:
           minLength: 1
           description: Target bin's coded slot identifier (location-scan).
           example: A-1-1
+        ownerRef:
+          type: string
+          description: >-
+            Optional owner of the stowed units (ADR 0045, ADR 0058); omitted for
+            fleet-owned stock. The stow draws this owner's staged stock, so a
+            seller's units stowed here are no longer staged for a receiving
+            hold. At most 64 characters of [A-Za-z0-9._-] (else 400
+            invalid-owner-ref).
+          example: seller-a
 
     StockUnit:
       type: object

@@ -63,7 +63,7 @@ and `SUSPECT` for this.
    line's owner), a return line (fleet-owned: the return carries no owner),
    `POST /stock-receipts` (fleet-owned) and a RELEASE disposition (the held
    unit's owner). The stows that place received goods draw from it:
-   `StowStock` (fleet-owned), the first stow of a sealed container (its owner)
+   `StowStock` (`POST /stowages`, the optional `ownerRef`, fleet-owned when omitted; an invalid one is a 400), the first stow of a sealed container (its owner)
    and `FillTote` (the command's owner). Moves of stock already in a bin
    (`StowTote`, a container restow, `BreakCase`, relocation, replenishment)
    and the transfer stow (its own STAGED transfer receipt) never draw. The row
@@ -109,6 +109,11 @@ and `SUSPECT` for this.
   are counted in `inventory.staged_stow_overdraw_units`, the only place the
   gap shows. Expect it to be non-zero while pre-ledger staged stock is
   stowed.
+- **A seller's loose stow must name the seller.** A `POST /stowages` without
+  `ownerRef` draws the fleet row: a seller's staged units stowed that way stay
+  staged (an overdraw on the fleet row) and a later seller hold would move
+  units already in a bin. Clients stowing seller-owned stock send `ownerRef`;
+  the stowed unit is then the seller's too.
 - The ledger is per (SKU, owner), not per receipt line: a hold of one line
   can move units staged by another line of the same SKU and owner. They are
   the same goods for every stock question this service answers.

@@ -77,8 +77,13 @@ func (s *Server) handleStowStock(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, err)
 		return
 	}
+	owner, err := shared.NewOwnerRef(req.OwnerRef)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
 
-	unit, err := s.StowStock.Execute(r.Context(), sku, qty, binID)
+	unit, err := s.StowStock.ExecuteFor(r.Context(), sku, owner, qty, binID)
 	if err != nil {
 		writeError(w, r, err)
 		return
