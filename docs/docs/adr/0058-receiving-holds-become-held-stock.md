@@ -1,6 +1,6 @@
 ---
 id: 0058-receiving-holds-become-held-stock
-slug: /adr/0058-receiving-holds-become-held-stock
+slug: /adr/0058
 title: "0058. Receiving holds become held stock: consume ReceiptLineHeld"
 sidebar_label: "0058. Receiving holds become held stock"
 sidebar_position: 58
