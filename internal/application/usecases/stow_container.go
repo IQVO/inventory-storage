@@ -34,41 +34,51 @@ type StowContainer struct {
 	UnitOfWork ports.UnitOfWork
 	// Levels raises BinStockLevelChanged for the owner's share (ADR 0040). Optional.
 	Levels *BinLevelEmitter
+	// Staged draws a FIRST stow from the staged stock ledger of the
+	// container's owner (ADR 0058); a restow moves stock already in a bin and
+	// never draws. Optional.
+	Staged *StagedDraw
 }
 
 // Execute stows the container with this LPN into binID.
 func (uc *StowContainer) Execute(ctx context.Context, lpn string, binID shared.BinId) (*container.Container, error) {
 	var stowed *container.Container
+	overdraw := 0
 	err := uc.Levels.Atomically(ctx, uc.UnitOfWork, func(ctx context.Context) error {
-		c, err := uc.stow(ctx, lpn, binID)
-		stowed = c
+		c, over, err := uc.stow(ctx, lpn, binID)
+		stowed, overdraw = c, over
 		return err
 	})
 	if err != nil {
 		return nil, err
 	}
+	uc.Staged.count(ctx, overdraw)
 	return stowed, nil
 }
 
-func (uc *StowContainer) stow(ctx context.Context, lpn string, binID shared.BinId) (*container.Container, error) {
+func (uc *StowContainer) stow(ctx context.Context, lpn string, binID shared.BinId) (*container.Container, int, error) {
 	c, err := loadContainer(ctx, uc.Containers, lpn)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	if c.State() != container.StateSealed {
-		return nil, container.ErrContainerNotSealed
+		return nil, 0, container.ErrContainerNotSealed
 	}
 	bin, err := uc.destination(ctx, c, binID)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	switch {
 	case c.BinID() == binID:
-		return c, nil
+		return c, 0, nil
 	case c.BinID() == "":
-		return c, uc.firstStow(ctx, c, bin)
+		overdraw, err := uc.Staged.draw(ctx, c.SKU(), c.OwnerRef(), c.Quantity())
+		if err != nil {
+			return nil, 0, err
+		}
+		return c, overdraw, uc.firstStow(ctx, c, bin)
 	}
-	return c, uc.restow(ctx, c, bin)
+	return c, 0, uc.restow(ctx, c, bin)
 }
 
 // destination validates the bin for a sealed case and returns it.

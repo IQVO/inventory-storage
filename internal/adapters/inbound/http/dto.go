@@ -24,6 +24,9 @@ type stowStockRequest struct {
 	SKU      string `json:"sku"`
 	Quantity int    `json:"quantity"`
 	BinID    string `json:"binId"`
+	// OwnerRef is the optional owner of the stowed units (ADR 0058); empty =
+	// fleet-owned.
+	OwnerRef string `json:"ownerRef"`
 }
 
 type stockUnitResponse struct {

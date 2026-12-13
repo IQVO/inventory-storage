@@ -86,6 +86,11 @@ type world struct {
 	// held is the held-stock repository behind GET /held-stock and the
 	// disposition POST (features_held_test.go).
 	held *memory.HeldStockRepo
+	// receivingHold books ReceiptLineHeld (features_held_test.go), built lazily.
+	receivingHold *usecases.HoldInboundReceiptLine
+	// staged is the staged stock ledger every receipt, stow and receiving
+	// hold of the world shares (ADR 0058).
+	staged *memory.StagedStockRepo
 
 	// rules holds the relocation wiring and the raw-input consumer steps of
 	// the documentation-derived scenarios (features_rules_test.go).
@@ -109,10 +114,12 @@ func (w *world) start() {
 	classificationRepo := memory.NewProductClassificationRepo()
 	publisher := events.NewBufferedPublisher()
 	clock := memory.NewFixedClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	w.staged = memory.NewStagedStockRepo()
 
 	s := &inboundhttp.Server{
-		ReceiveStock:               &usecases.ReceiveStock{Events: publisher, Clock: clock},
-		StowStock:                  &usecases.StowStock{Stock: stockRepo, Locations: locationRepo, Events: publisher, Clock: clock},
+		ReceiveStock: &usecases.ReceiveStock{Events: publisher, Clock: clock, Staged: w.staged},
+		StowStock: &usecases.StowStock{Stock: stockRepo, Locations: locationRepo, Events: publisher, Clock: clock,
+			Staged: &usecases.StagedDraw{Repo: w.staged}},
 		ReserveStock:               &usecases.ReserveStock{Stock: stockRepo, Reservations: reservationRepo, Events: publisher, Clock: clock},
 		RevokeReservation:          &usecases.RevokeReservation{Stock: stockRepo, Reservations: reservationRepo, Events: publisher, Clock: clock},
 		ConfirmPick:                &usecases.ConfirmPick{Stock: stockRepo, Locations: locationRepo, Reservations: reservationRepo, Events: publisher, Clock: clock},

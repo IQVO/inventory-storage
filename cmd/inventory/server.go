@@ -27,11 +27,11 @@ func buildServer(
 	// plain stow to container stows and case breaks.
 	placement := &usecases.StowStock{Stock: stockRepo, Classifications: classificationRepo, LocationLookup: locationLookup}
 	return &inboundhttp.Server{
-		ReceiveStock: &usecases.ReceiveStock{Events: publisher, Clock: clock, UnitOfWork: uow},
+		ReceiveStock: a.receiveStock(clock),
 		StowStock: &usecases.StowStock{
 			Stock: stockRepo, Locations: locationRepo, Events: publisher, Clock: clock,
 			Classifications: classificationRepo, LocationLookup: locationLookup, UnitOfWork: uow, Levels: levels,
-			LocationTypes: locationTypes,
+			LocationTypes: locationTypes, Staged: a.stagedDraw(),
 		},
 		ReserveStock:               reserve,
 		RevokeReservation:          &usecases.RevokeReservation{Stock: stockRepo, Reservations: reservationRepo, Events: publisher, Clock: clock, Metrics: reservationMetrics, UnitOfWork: uow, Levels: levels},
@@ -41,7 +41,7 @@ func buildServer(
 		RunCycleCount:              &usecases.RunCycleCount{Stock: stockRepo, Events: publisher, Clock: clock, UnitOfWork: uow, Levels: levels, Containers: a.containers, Overages: a.overages},
 		StowContainer: &usecases.StowContainer{
 			Containers: a.containers, Stock: stockRepo, Locations: locationRepo, HandlingUnits: handlingUnits,
-			Events: publisher, Clock: clock, Placement: placement, UnitOfWork: uow, Levels: levels,
+			Events: publisher, Clock: clock, Placement: placement, UnitOfWork: uow, Levels: levels, Staged: a.stagedDraw(),
 		},
 		BreakCase: &usecases.BreakCase{
 			Containers: a.containers, Stock: stockRepo, Locations: locationRepo, HandlingUnits: handlingUnits,
@@ -54,7 +54,7 @@ func buildServer(
 		RegisterTote:      &usecases.RegisterTote{Totes: a.totes, Containers: a.containers, Events: publisher, Clock: clock, UnitOfWork: uow},
 		GetTote:           &usecases.GetTote{Totes: a.totes, Stock: a.containerStock},
 		FillTote: &usecases.FillTote{Totes: a.totes, Stock: stockRepo, Locations: locationRepo, Events: publisher, Clock: clock,
-			Placement: placement, UnitOfWork: uow, Levels: levels},
+			Placement: placement, UnitOfWork: uow, Levels: levels, Staged: a.stagedDraw()},
 		StowTote: &usecases.StowTote{Totes: a.totes, Contents: a.containerStock, Stock: stockRepo, Locations: locationRepo, Events: publisher,
 			Clock: clock, Placement: placement, UnitOfWork: uow, Levels: levels},
 		ListBinTotes: &usecases.ListBinTotes{Totes: a.totes, Locations: locationRepo},

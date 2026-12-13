@@ -687,6 +687,23 @@ interactions:
       purpose: "Announce a tote and all its contents stowed into a bin."
       criticality: best-effort
       onFailure: outbox-retry
+  # --- HoldInboundReceiptLine (ADR 0058)
+  - id: hold-inbound-receipt-line-publish-staged-hold-shortfall
+    technology: event.publish
+    operation:
+      asset: inventory-storage/asyncapi
+      id: consumeInventoryStorageEvents
+      effect: write
+      event: { channel: warehouse.inventory.events, type: com.warehouse.wms.inventory-storage.stock.StagedHoldShortfall }
+    business:
+      capability: inventory.held-stock
+      process: held-stock
+      useCase: HoldInboundReceiptLine
+      triggers:
+        - { kind: event, ref: com.warehouse.wms.inbound-receiving.receipt.ReceiptLineHeld, actor: system }
+      purpose: "Report the part of a receiving hold that was no longer staged (already stowed), so it is decided by a person."
+      criticality: best-effort
+      onFailure: outbox-retry
   # --- HoldStock
   - id: hold-stock-publish-stock-held
     technology: event.publish

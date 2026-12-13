@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/claudioed/inventory-storage/internal/domain/stock"
+
 	"github.com/claudioed/inventory-storage/internal/application/ports"
 	"github.com/claudioed/inventory-storage/internal/domain/shared"
 )
@@ -99,12 +101,17 @@ func (uc *BookReturnLine) Execute(ctx context.Context, l ReturnLine) (ReturnBook
 			outcome = ReturnLineDuplicate
 			return nil
 		}
-		if _, err := uc.Receive.Execute(ctx, sku, qty); err != nil {
+		// A return line carries no owner: the units are staged fleet-owned.
+		if _, err := uc.Receive.ExecuteFor(ctx, sku, "", qty); err != nil {
 			return err
 		}
 		outcome = ReturnLineBooked
 		return nil
 	})
+	if errors.Is(err, stock.ErrStagedQuantityOverflow) {
+		// Deterministic: committed past as malformed, never retried (ADR 0058).
+		return "", fmt.Errorf("%w: %w", ErrMalformedReturnLine, err)
+	}
 	if err != nil {
 		return "", err
 	}

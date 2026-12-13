@@ -98,7 +98,8 @@ func statusFor(err error) int {
 	}
 }
 
-// countOverageStatus maps the count-overage and count-line errors (ADR 0057).
+// countOverageStatus maps the count-overage and count-line errors (ADR 0057), and
+// the staged-ledger overflow (ADR 0058), which shares its 409 group.
 func countOverageStatus(err error) (int, bool) {
 	switch {
 	case errors.Is(err, usecases.ErrCountOverageNotFound):
@@ -112,6 +113,7 @@ func countOverageStatus(err error) (int, bool) {
 		errors.Is(err, usecases.ErrCountQuantityTooLarge):
 		return http.StatusUnprocessableEntity, true
 	case errors.Is(err, stock.ErrCountOverageClosed),
+		errors.Is(err, stock.ErrStagedQuantityOverflow),
 		errors.Is(err, usecases.ErrBinSiteUnknown):
 		return http.StatusConflict, true
 	}
@@ -196,6 +198,7 @@ func baseProblemCatalog() []problemEntry {
 
 		{shared.ErrNegativeQuantity, problemInfo{"negative-quantity", "Quantity must not be negative", classFinal}},
 		{shared.ErrZeroQuantity, problemInfo{"zero-quantity", "Quantity must be greater than zero", classFinal}},
+		{stock.ErrStagedQuantityOverflow, problemInfo{"staged-quantity-out-of-range", "Staged quantity is out of range", classRetryable}},
 		{location.ErrInvalidCapacity, problemInfo{"invalid-bin-capacity", "Bin capacity must be greater than zero", classFinal}},
 		{relocation.ErrSameBin, problemInfo{"same-bin", "Relocation source and destination bin must differ", classFinal}},
 		{relocation.ErrUnknownReason, problemInfo{"invalid-relocation-reason", "Relocation reason must be SLOTTING, CONSOLIDATION or MANUAL", classFinal}},

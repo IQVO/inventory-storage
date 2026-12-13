@@ -96,6 +96,9 @@ type InboundReceiptConsumer struct {
 	// Carton links ReceiptCartonReceived to Containers (ADR 0045). Optional:
 	// nil commits carton events past untouched.
 	Carton InboundCartonLinker
+	// Hold books ReceiptLineHeld as held stock (ADR 0058). Required when that
+	// type arrives: without it the message is retried, never dropped.
+	Hold   InboundReceiptHolder
 	Logger *slog.Logger
 	// Backoff is the wait before retry attempt n; nil means retryBackoff.
 	Backoff func(attempt int) time.Duration
@@ -150,6 +153,8 @@ func (c *InboundReceiptConsumer) Handle(ctx context.Context, msg kafkago.Message
 		return c.handleLine(ctx, msg, e)
 	case typeReceiptCartonReceived:
 		return c.handleCarton(ctx, msg, e)
+	case typeReceiptLineHeld:
+		return c.handleHold(ctx, msg, e)
 	}
 	return nil
 }

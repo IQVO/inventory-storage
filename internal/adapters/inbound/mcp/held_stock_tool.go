@@ -99,7 +99,7 @@ func (d Deps) listHeldStock(ctx context.Context, in listHeldStockInput) (listHel
 func (d Deps) registerHeldStockTool(server *mcp.Server) {
 	addTool(server, &mcp.Tool{
 		Name:        "list_held_stock",
-		Description: "List the stock units held out of usable inventory (damaged or otherwise not-Good receipt lines), oldest first, optionally filtered by reason (DAMAGED, QC_PENDING, SUSPECT, OTHER), SKU and age in hours. A held unit has no usable quantity and can never be reserved; a disposition (RELEASE, RETURN_TO_VENDOR, SCRAP, REWORK) is decided over REST, not here. Read-only.",
+		Description: "List the stock units held out of usable inventory (Damaged receipt lines, and Good units inbound-receiving held for a pending QC check or as suspect), oldest first, optionally filtered by reason (DAMAGED, QC_PENDING, SUSPECT, OTHER), SKU and age in hours. A held unit has no usable quantity and can never be reserved; a disposition (RELEASE, RETURN_TO_VENDOR, SCRAP, REWORK) is decided over REST, not here. Read-only.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
 		Meta:        authorityMeta(authorityL1),
 	}, d.listHeldStock)
