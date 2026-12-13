@@ -4,6 +4,7 @@ package postgres_test
 
 import (
 	"context"
+	"math"
 	"testing"
 	"time"
 
@@ -81,6 +82,30 @@ func TestStagedStockRepo_LockSerialisesConcurrentDraws(t *testing.T) {
 		return err
 	}); err != nil || left.Quantity() != 0 {
 		t.Fatalf("left %v, %v", left, err)
+	}
+}
+
+// A staged total past the int32 range round-trips (reviewer probe L2): the
+// column is BIGINT, so a Save never fails to encode a valid total.
+func TestStagedStockRepo_ATotalAboveInt32RoundTrips(t *testing.T) {
+	pool := outboxDB(t)
+	repo := postgres.NewStagedStockRepo(pool)
+	ctx := context.Background()
+	row, err := repo.Lock(ctx, "SKU-STG-BIG", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []int{math.MaxInt32, 1} {
+		if err := row.Receive(n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := repo.Save(ctx, row); err != nil {
+		t.Fatalf("save %d: %v", row.Quantity(), err)
+	}
+	got, err := repo.Lock(ctx, "SKU-STG-BIG", "")
+	if err != nil || got.Quantity() != math.MaxInt32+1 {
+		t.Fatalf("read back %v, %v; want %d", got, err, math.MaxInt32+1)
 	}
 }
 
