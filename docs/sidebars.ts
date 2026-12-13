@@ -146,6 +146,7 @@ const sidebars: SidebarsConfig = {
         'adr/0055-agent-authority-levels',
         'adr/0056-bin-level-resync',
         'adr/0058-receiving-holds-become-held-stock',
+        'adr/0059-reservations-of-one-demand-are-serialised',
       ],
     },
   ],

@@ -37,7 +37,9 @@ event, and `ReserveStock` would allocate and persist a second
 active-reservation-by-`demandRef` lookup — see its own doc comment) that
 narrows this window but does not close it: two concurrent first attempts
 for the same `demandRef` can both pass that check before either has
-saved, and it says nothing at all about `ReceiveStock`.
+saved, and it says nothing at all about `ReceiveStock`. (ADR 0059 later
+closed that window for `ReserveStock` with a per-`demandRef` transaction
+lock and an in-transaction re-check.)
 
 This fleet already has a proven, merged reference implementation for
 exactly this problem: order-management's `POST /orders` (PR #105, ADR

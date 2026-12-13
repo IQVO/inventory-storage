@@ -135,6 +135,7 @@ four repos ship in any order. This record is this service's part.
   no ADR specifies.
 - `GET /reservations/{id}` does not exist in this service; the reservation read is
   `GET /reservations?demandRef=`, which carries `lineNo`.
-- The first reservation for a line that races a retry of the same line is still
-  protected only by the best-effort replay guard (see `REST_AUDIT.md`), not by a
-  database uniqueness constraint; this record does not add one.
+- The first reservation for a line that races a retry of the same line was
+  protected only by the best-effort replay guard when this record was written;
+  ADR 0059 makes it hard per `demandRef` (a transaction advisory lock and an
+  in-transaction re-check, still no database uniqueness constraint).
