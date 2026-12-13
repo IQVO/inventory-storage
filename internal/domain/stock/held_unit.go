@@ -43,6 +43,18 @@ func ParseHoldReason(v string) (HoldReason, error) {
 	return "", fmt.Errorf("%w: %q (want DAMAGED, QC_PENDING, SUSPECT or OTHER)", ErrInvalidHoldReason, v)
 }
 
+// ParseReceivingHoldReason validates the reason of a receiving hold: the
+// subset of the closed set that receiving may declare on Good units already
+// handed over (QC_PENDING or SUSPECT). DAMAGED arrives as a line condition,
+// never as a hold, and OTHER is not a receiving reason.
+func ParseReceivingHoldReason(v string) (HoldReason, error) {
+	r := HoldReason(v)
+	if r == ReasonQCPending || r == ReasonSuspect {
+		return r, nil
+	}
+	return "", fmt.Errorf("%w: %q (a receiving hold is QC_PENDING or SUSPECT)", ErrInvalidHoldReason, v)
+}
+
 // Disposition is the decision that settles a held unit. The set is closed and
 // borrows the vocabulary of returns-processing's DispositionDecided.
 type Disposition string
