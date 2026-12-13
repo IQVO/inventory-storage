@@ -1,6 +1,6 @@
-// Package portstest holds repository contract tests that every adapter of a
+// Package repocontract holds repository contract tests that every adapter of a
 // port runs, so the in-memory twin and the Postgres repository cannot drift.
-package portstest
+package repocontract
 
 import (
 	"context"

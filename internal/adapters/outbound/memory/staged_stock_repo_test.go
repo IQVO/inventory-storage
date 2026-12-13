@@ -4,9 +4,9 @@ import (
 	"testing"
 
 	"github.com/claudioed/inventory-storage/internal/adapters/outbound/memory"
-	"github.com/claudioed/inventory-storage/internal/application/ports/portstest"
+	"github.com/claudioed/inventory-storage/internal/testsupport/repocontract"
 )
 
 func TestStagedStockRepo_Contract(t *testing.T) {
-	portstest.StagedStockRepoContract(t, memory.NewStagedStockRepo())
+	repocontract.StagedStockRepoContract(t, memory.NewStagedStockRepo())
 }

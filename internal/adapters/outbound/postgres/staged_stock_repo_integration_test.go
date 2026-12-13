@@ -8,12 +8,12 @@ import (
 	"time"
 
 	"github.com/claudioed/inventory-storage/internal/adapters/outbound/postgres"
-	"github.com/claudioed/inventory-storage/internal/application/ports/portstest"
 	"github.com/claudioed/inventory-storage/internal/domain/stock"
+	"github.com/claudioed/inventory-storage/internal/testsupport/repocontract"
 )
 
 func TestStagedStockRepo_Contract(t *testing.T) {
-	portstest.StagedStockRepoContract(t, postgres.NewStagedStockRepo(outboxDB(t)))
+	repocontract.StagedStockRepoContract(t, postgres.NewStagedStockRepo(outboxDB(t)))
 }
 
 // A hold and a stow of the same key serialise on the row lock: the second
