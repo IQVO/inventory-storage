@@ -1,6 +1,7 @@
 package kafka_test
 
 import (
+	"context"
 	"encoding/json"
 	"testing"
 
@@ -44,6 +45,23 @@ func TestGolden_Integration_HeldStockEvents(t *testing.T) {
 				t.Errorf("topic %q type %q", enc.Topic, enc.EventType)
 			}
 		})
+	}
+}
+
+// StagedHoldShortfall (ADR 0058): key = subject = the SKU, integration topic
+// only.
+func TestGolden_Integration_StagedHoldShortfall(t *testing.T) {
+	pub := kafka.NewPublisher(&fakeWriter{}, memory.NewReservationRepo())
+	pub.NewID = fixedID
+	ev := shared.NewStagedHoldShortfall(goldenAt, mustSKU(t, "SKU-1"), "seller-a", "SUSPECT", "R-1", "ASN-1", 2, 5, 2, 3, "hu-1")
+	enc := encodeOne(t, pub, ev)
+	assertGolden(t, enc, "SKU-1", goldenFile(t, "staged_hold_shortfall.v1.golden.json"))
+	if enc.Topic != "warehouse.inventory.events" || enc.EventType != "com.warehouse.wms.inventory-storage.stock.StagedHoldShortfall" {
+		t.Errorf("topic %q type %q", enc.Topic, enc.EventType)
+	}
+	an := kafka.NewAnalyticsPublisher(nil, memory.NewReservationRepo(), fixedID)
+	if msgs, err := an.Encode(context.Background(), ev); err != nil || len(msgs) != 0 {
+		t.Errorf("analytics encoded %d messages, err %v: the shortfall is integration-only", len(msgs), err)
 	}
 }
 

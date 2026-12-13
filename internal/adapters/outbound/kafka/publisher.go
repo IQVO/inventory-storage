@@ -119,7 +119,7 @@ func isIntegrationEvent(event shared.DomainEvent) bool {
 		shared.DiscrepancyDetected, shared.ItemUnlocated, shared.ItemStowed,
 		shared.ContainerRegistered, shared.ContainerStowed, shared.CaseBroken, shared.ContainerEmptied,
 		shared.ToteRegistered, shared.ToteFilled, shared.ToteStowed, // carry (Task 9 review)
-		shared.StockHeld, shared.StockReleased, shared.StockDispositioned:
+		shared.StockHeld, shared.StockReleased, shared.StockDispositioned, shared.StagedHoldShortfall:
 		return true
 	default:
 		return false
