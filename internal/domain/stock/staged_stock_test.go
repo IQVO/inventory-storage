@@ -95,6 +95,23 @@ func TestStagedStock_RefusesANonPositiveQuantity(t *testing.T) {
 	}
 }
 
+// One unit is the smallest quantity every operation accepts.
+func TestStagedStock_AcceptsASingleUnit(t *testing.T) {
+	s := stock.NewStagedStock("SKU-1", "")
+	if err := s.Receive(1); err != nil || s.Quantity() != 1 {
+		t.Fatalf("Receive(1): %v, quantity %d", err, s.Quantity())
+	}
+	if err := s.Receive(1); err != nil || s.Quantity() != 2 {
+		t.Fatalf("second Receive(1): %v, quantity %d", err, s.Quantity())
+	}
+	if drawn, over, err := s.Stow(1); err != nil || drawn != 1 || over != 0 {
+		t.Fatalf("Stow(1) = %d, %d, %v", drawn, over, err)
+	}
+	if moved, short, err := s.Hold(1); err != nil || moved != 1 || short != 0 || s.Quantity() != 0 {
+		t.Fatalf("Hold(1) = %d, %d, %v, left %d", moved, short, err, s.Quantity())
+	}
+}
+
 func TestRehydrateStagedStock(t *testing.T) {
 	s, err := stock.RehydrateStagedStock("SKU-1", "seller-a", 9)
 	if err != nil || s.Quantity() != 9 || s.SKU() != "SKU-1" || s.OwnerRef() != "seller-a" {
