@@ -63,10 +63,9 @@ func (uc *ReserveFullCases) Execute(ctx context.Context, cmd ReserveFullCasesCom
 		return nil, err
 	}
 	res.ForOwner(cmd.OwnerRef)
-	if err := uc.Reserve.commit(ctx, res, touched, now); err != nil {
-		return nil, err
-	}
-	return res, nil
+	return uc.Reserve.commit(ctx, res, touched, now, func(ctx context.Context, live []*reservation.Reservation) (*reservation.Reservation, error) {
+		return uc.match(ctx, cmd, live)
+	})
 }
 
 // pickCases chooses cmd.Cases whole cases, oldest container first, without
@@ -113,6 +112,12 @@ func (uc *ReserveFullCases) replay(ctx context.Context, cmd ReserveFullCasesComm
 	if err != nil {
 		return nil, err
 	}
+	return uc.match(ctx, cmd, existing)
+}
+
+// match returns the ACTIVE reservation among existing that cmd would have
+// created: same SKU, owner, line and case count, still made of sealed cases.
+func (uc *ReserveFullCases) match(ctx context.Context, cmd ReserveFullCasesCommand, existing []*reservation.Reservation) (*reservation.Reservation, error) {
 	for _, res := range existing {
 		same := res.Status() == reservation.StatusActive && res.SKU() == cmd.SKU && res.OwnerRef() == cmd.OwnerRef &&
 			len(res.Allocations()) == cmd.Cases && lineMatches(res.LineNo(), cmd.LineNo)

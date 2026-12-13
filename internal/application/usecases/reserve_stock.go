@@ -2,6 +2,7 @@ package usecases
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/claudioed/inventory-storage/internal/application/ports"
@@ -39,6 +40,10 @@ type ReserveStock struct {
 	// 0050). Optional: nil means no forward face is known, every bin is a
 	// reserve bin and only the deterministic tie-breakers order the draw.
 	Forward ports.ForwardFaceReader
+	// Guard serialises the commits of one demandRef so the in-scope re-read
+	// of its reservations decides replays for good (ADR 0059). Optional: nil
+	// means not serialised (the re-read still runs).
+	Guard ports.DemandGuard
 }
 
 func (uc *ReserveStock) Execute(ctx context.Context, sku shared.SKU, qty shared.Quantity, demandRef string) (*reservation.Reservation, error) {
@@ -104,10 +109,7 @@ func (uc *ReserveStock) ExecuteFor(ctx context.Context, req ReserveRequest) (*re
 	}
 	res.ForOwner(req.OwnerRef)
 
-	if err := uc.commit(ctx, res, touched, now); err != nil {
-		return nil, err
-	}
-	return res, nil
+	return uc.commit(ctx, res, touched, now, sameRequest(req))
 }
 
 func (uc *ReserveStock) timeout() time.Duration {
@@ -123,8 +125,27 @@ func (uc *ReserveStock) timeout() time.Duration {
 // decrement rolls back all of them, so a half-drawn reservation can never
 // survive. Atomicity therefore does not depend on an outer transaction (e.g.
 // the HTTP idempotency middleware's) already being on ctx.
-func (uc *ReserveStock) commit(ctx context.Context, res *reservation.Reservation, touched []*stock.StockUnit, now time.Time) error {
+//
+// The scope first takes the demand lock and re-reads the demand (ADR 0059):
+// when a concurrent request of the same demand committed what match
+// recognises while this one was deciding, the scope ends without a write and
+// that reservation is returned, exactly the answer a later replay gets.
+func (uc *ReserveStock) commit(ctx context.Context, res *reservation.Reservation, touched []*stock.StockUnit, now time.Time, match replayOf) (*reservation.Reservation, error) {
+	var held *reservation.Reservation
+	release := func() {}
+	defer func() { release() }()
 	err := uc.Levels.Atomically(ctx, uc.UnitOfWork, func(ctx context.Context) error {
+		unlock, err := uc.lockDemand(ctx, res.DemandRef())
+		if err != nil {
+			return err
+		}
+		release = unlock
+		if held, err = uc.heldInScope(ctx, res.DemandRef(), now, match); err != nil {
+			return err
+		}
+		if held != nil {
+			return errDemandHeld
+		}
 		for _, unit := range touched {
 			if err := uc.Stock.Save(ctx, unit); err != nil {
 				return err
@@ -138,13 +159,16 @@ func (uc *ReserveStock) commit(ctx context.Context, res *reservation.Reservation
 		}
 		return uc.Events.Publish(ctx, shared.NewStockReserved(now, res.ID(), res.SKU(), res.Quantity(), res.DemandRef()))
 	})
+	if errors.Is(err, errDemandHeld) {
+		return held, nil
+	}
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if uc.Metrics != nil {
 		uc.Metrics.ReservationCreated(ctx)
 	}
-	return nil
+	return res, nil
 }
 
 // validateReserveInput rejects a reserve request that can never succeed, before
@@ -174,11 +198,12 @@ func validateReserveInput(qty shared.Quantity, lineNo *int) error {
 // once it's revoked/confirmed/expired, a new demandRef call is a genuine new
 // reservation attempt, not a retry.
 //
-// This is a best-effort, not a hard uniqueness guarantee: two concurrent
-// first-attempts for the same demandRef racing this check could still both
-// pass it before either has saved. Closing that window would need a DB-level
-// constraint; see REST_AUDIT.md's idempotency notes for the accepted scope
-// here. It returns nil when no ACTIVE reservation remains for demandRef.
+// This read is the cheap fast path and the lazy-expiry point, not the
+// guarantee: two concurrent first attempts of one demandRef can both pass it.
+// The guarantee is per demandRef and hard: commit takes the demand lock and
+// re-reads the demand inside its scope before any write (ADR 0059), so the
+// later attempt returns the earlier one's reservation. It returns nil when
+// no ACTIVE reservation remains for demandRef.
 func (uc *ReserveStock) activeReservationFor(ctx context.Context, req ReserveRequest) (*reservation.Reservation, error) {
 	existing, err := uc.Reservations.FindByDemandRef(ctx, req.DemandRef)
 	if err != nil {
