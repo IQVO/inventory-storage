@@ -1,6 +1,11 @@
 package stock
 
-import "github.com/claudioed/inventory-storage/internal/domain/shared"
+import (
+	"errors"
+	"math"
+
+	"github.com/claudioed/inventory-storage/internal/domain/shared"
+)
 
 // StagedStock is the received-but-not-yet-stowed quantity of one SKU for one
 // owner (ADR 0058): a Good receipt adds to it, a stow of received goods draws
@@ -31,10 +36,18 @@ func (s *StagedStock) SKU() shared.SKU           { return s.sku }
 func (s *StagedStock) OwnerRef() shared.OwnerRef { return s.ownerRef }
 func (s *StagedStock) Quantity() int             { return s.quantity }
 
-// Receive stages n more units.
+// ErrStagedQuantityOverflow refuses a receipt that would take a staged total
+// past the int64 range (the BIGINT column) instead of wrapping it negative.
+var ErrStagedQuantityOverflow = errors.New("staged quantity would overflow")
+
+// Receive stages n more units. A sum that would overflow is refused and
+// leaves the total unchanged (the check is written so it cannot wrap).
 func (s *StagedStock) Receive(n int) error {
 	if n < 1 {
 		return shared.ErrZeroQuantity
+	}
+	if n > math.MaxInt64-s.quantity {
+		return ErrStagedQuantityOverflow
 	}
 	s.quantity += n
 	return nil

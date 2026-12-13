@@ -2,6 +2,7 @@ package stock_test
 
 import (
 	"errors"
+	"math"
 	"testing"
 
 	"github.com/claudioed/inventory-storage/internal/domain/shared"
@@ -109,6 +110,38 @@ func TestStagedStock_AcceptsASingleUnit(t *testing.T) {
 	}
 	if moved, short, err := s.Hold(1); err != nil || moved != 1 || short != 0 || s.Quantity() != 0 {
 		t.Fatalf("Hold(1) = %d, %d, %v, left %d", moved, short, err, s.Quantity())
+	}
+}
+
+// The staged total is a BIGINT: a receipt that would wrap it is refused and
+// changes nothing (reviewer probes L1, L4). A total above int32 is valid.
+func TestStagedStock_ReceiveRefusesASumThatWouldOverflow(t *testing.T) {
+	cases := []struct {
+		name         string
+		staged, n    int
+		wantErr      bool
+		wantQuantity int
+	}{
+		{name: "above the int32 range is valid", staged: math.MaxInt32, n: 1, wantQuantity: math.MaxInt32 + 1},
+		{name: "up to the maximum", staged: math.MaxInt64 - 1, n: 1, wantQuantity: math.MaxInt64},
+		{name: "one past the maximum", staged: math.MaxInt64, n: 1, wantErr: true, wantQuantity: math.MaxInt64},
+		{name: "a sum that would wrap (L1)", staged: math.MaxInt64 - 10, n: 100, wantErr: true, wantQuantity: math.MaxInt64 - 10},
+		{name: "a restage onto a near-full row (L4)", staged: math.MaxInt64 - 1, n: 5, wantErr: true, wantQuantity: math.MaxInt64 - 1},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			s, err := stock.RehydrateStagedStock("SKU-1", "", tc.staged)
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = s.Receive(tc.n)
+			if tc.wantErr != errors.Is(err, stock.ErrStagedQuantityOverflow) {
+				t.Fatalf("Receive(%d) on %d = %v, want overflow %v", tc.n, tc.staged, err, tc.wantErr)
+			}
+			if s.Quantity() != tc.wantQuantity {
+				t.Fatalf("quantity %d, want %d", s.Quantity(), tc.wantQuantity)
+			}
+		})
 	}
 }
 
