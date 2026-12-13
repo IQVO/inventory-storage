@@ -114,6 +114,14 @@ and `SUSPECT` for this.
   staged (an overdraw on the fleet row) and a later seller hold would move
   units already in a bin. Clients stowing seller-owned stock send `ownerRef`;
   the stowed unit is then the seller's too.
+- **The staged total is a 64-bit sum** (`staged_stock.quantity BIGINT`). A
+  receipt that would overflow it is refused and changes nothing: `POST
+  /stock-receipts` and a RELEASE answer 409 `staged-quantity-out-of-range`
+  (the unit stays HELD), and a `ReceiptLineReceived` or `ReturnLineStaged`
+  line is malformed, logged, counted
+  (`inventory.inbound_receipt_units{outcome=staged_overflow}` for inbound
+  lines) and committed past, never retried. A `ReceiptLineHeld` above
+  2147483647 is malformed (`held_stock.quantity` is INTEGER).
 - The ledger is per (SKU, owner), not per receipt line: a hold of one line
   can move units staged by another line of the same SKU and owner. They are
   the same goods for every stock question this service answers.
