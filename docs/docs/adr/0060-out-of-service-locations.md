@@ -59,11 +59,13 @@ location, and cycle counts read a bin as it is.
    mode every bin answers in service (fail open, as an unknown classification
    does under ADR 0013); an unseen bin is in service too.
 3. **Stock into an out-of-service bin is refused.** `StowStock`'s placement
-   check (so the loose stow, the container stow, the case break, the tote fill
-   and the tote stow), the destination of a REST relocation and each leg of a
+   check (so the loose stow, the container stow, the case break and the tote
+   fill), the tote stow, the destination of a REST relocation and each leg of a
    transfer stow return `ErrLocationOutOfService`: `409`
    `location-out-of-service`, class `RETRYABLE` because the location returns
-   and the same request then succeeds. Nothing is written.
+   and the same request then succeeds. Nothing is written. The tote stow
+   checks the destination once per placement, before its contents, so an
+   empty tote is refused as a full one is.
 4. **Stock already in the bin is untouched.** It is still physically there, so
    it stays booked, usable, reservable and pickable, and it can be moved out.
    The code has no blocked-location or location-hold concept, and a stock hold

@@ -159,3 +159,50 @@ func TestStockInAnOutOfServiceBinStaysReservable(t *testing.T) {
 		t.Fatalf("usable = %+v %v, want 5: stock in an out-of-service bin is still there", usable, err)
 	}
 }
+
+// An empty tote carries no unit, so a placement check that runs per unit
+// never runs: the tote must still be refused by an out-of-service bin, and
+// keep its location. The same tote is stowed into an in-service bin.
+func TestEmptyToteStowIntoAnOutOfServiceBinIsRefused(t *testing.T) {
+	w := newTW()
+	services := w.serviceBins(t)
+	w.Stow.Placement = &usecases.StowStock{Stock: w.Stock, Services: services}
+	w.bin(t, decant, "WH1", 100, container.HandlingUnknown)
+	if _, _, err := w.Register.Execute(context.Background(), "TOTE-1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Stow.Execute(context.Background(), "TOTE-1", decant); err != nil {
+		t.Fatalf("place at decant: %v", err)
+	}
+	before := len(w.Events.Events())
+	if _, err := w.Stow.Execute(context.Background(), "TOTE-1", outBin); !errors.Is(err, usecases.ErrLocationOutOfService) {
+		t.Fatalf("err = %v, want ErrLocationOutOfService", err)
+	}
+	tote, err := w.Totes.FindByLPN(context.Background(), "TOTE-1")
+	if err != nil || tote == nil || tote.BinID() != decant {
+		t.Fatalf("a refused stow moved the tote: %+v %v", tote, err)
+	}
+	if len(w.Events.Events()) != before {
+		t.Fatal("a refused stow published an event")
+	}
+	if _, err := w.Stow.Execute(context.Background(), "TOTE-1", inBin); err != nil {
+		t.Fatalf("an in-service bin must take the empty tote: %v", err)
+	}
+}
+
+// A tote never placed anywhere (just registered) is refused too.
+func TestUnplacedEmptyToteStowIntoAnOutOfServiceBinIsRefused(t *testing.T) {
+	w := newTW()
+	services := w.serviceBins(t)
+	w.Stow.Placement = &usecases.StowStock{Stock: w.Stock, Services: services}
+	if _, _, err := w.Register.Execute(context.Background(), "TOTE-1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Stow.Execute(context.Background(), "TOTE-1", outBin); !errors.Is(err, usecases.ErrLocationOutOfService) {
+		t.Fatalf("err = %v, want ErrLocationOutOfService", err)
+	}
+	tote, _ := w.Totes.FindByLPN(context.Background(), "TOTE-1")
+	if tote == nil || tote.IsPlaced() {
+		t.Fatalf("a refused stow placed the tote: %+v", tote)
+	}
+}
