@@ -36,10 +36,17 @@ func (uc *ReserveStock) lockDemand(ctx context.Context, demandRef string) (func(
 // holder committed: two identical requests hold the stock once, and no lazy
 // expiry write ever precedes the demand lock.
 //
+// Every stock and reservation write of the scope is held back (scoped) and
+// written after the decision: stock units in ascending id, then the
+// reservations. Two requests of different demands therefore take their stock
+// row locks in one global order and cannot deadlock; a request that decided
+// on a row another request changed meanwhile gets ErrConcurrentModification.
+//
 // A refusal decided before any reservation write (e.g. insufficient usable
-// stock) still commits the lazy expiry the scope made, as it did when expiry
-// ran in a scope of its own.
-func (uc *ReserveStock) underDemandLock(ctx context.Context, demandRef string, decide func(ctx context.Context) (decision, error)) (*reservation.Reservation, error) {
+// stock) still writes the lazy expiry the scope made; without an outer
+// request transaction it commits, as it did when expiry ran in a scope of
+// its own.
+func (uc *ReserveStock) underDemandLock(ctx context.Context, demandRef string, decide func(ctx context.Context, r *ReserveStock) (decision, error)) (*reservation.Reservation, error) {
 	var (
 		d       decision
 		refusal error
@@ -52,16 +59,19 @@ func (uc *ReserveStock) underDemandLock(ctx context.Context, demandRef string, d
 			return err
 		}
 		release = unlock
-		if d, refusal = decide(ctx); refusal != nil || !d.fresh {
-			return nil
+		r, flush := uc.scoped()
+		if d, refusal = decide(ctx, r); refusal == nil && d.fresh {
+			if err := r.commit(ctx, d.res, d.touched, d.now); err != nil {
+				return err
+			}
 		}
-		return uc.commit(ctx, d.res, d.touched, d.now)
+		return flush(ctx)
 	})
-	if refusal != nil {
-		return nil, refusal
-	}
 	if err != nil {
 		return nil, err
+	}
+	if refusal != nil {
+		return nil, refusal
 	}
 	if d.fresh && uc.Metrics != nil {
 		uc.Metrics.ReservationCreated(ctx)

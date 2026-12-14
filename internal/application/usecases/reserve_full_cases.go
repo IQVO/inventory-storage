@@ -42,8 +42,10 @@ func (uc *ReserveFullCases) Execute(ctx context.Context, cmd ReserveFullCasesCom
 	if cmd.LineNo != nil && !reservation.ValidLineNo(*cmd.LineNo) {
 		return nil, reservation.ErrInvalidLineNo
 	}
-	return uc.Reserve.underDemandLock(ctx, cmd.DemandRef, func(ctx context.Context) (decision, error) {
-		return uc.decide(ctx, cmd)
+	return uc.Reserve.underDemandLock(ctx, cmd.DemandRef, func(ctx context.Context, r *ReserveStock) (decision, error) {
+		scoped := *uc
+		scoped.Reserve = r
+		return scoped.decide(ctx, cmd)
 	})
 }
 

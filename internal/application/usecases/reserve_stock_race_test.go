@@ -105,10 +105,9 @@ func reservedEvents(e env) int {
 	return n
 }
 
-// Two identical first attempts at the same moment both pass the fast-path
-// check; the demand lock and the re-read inside the commit scope make the
-// later one the replay of the earlier: one reservation, one decrement, one
-// StockReserved.
+// Two identical first attempts arrive at the demand lock together; the one
+// that gets it second reads the first one's reservation under the lock and
+// returns it: one reservation, one decrement, one StockReserved.
 func TestReserveStock_TwoIdenticalRequestsAtTheSameMoment_HoldTheStockOnce(t *testing.T) {
 	req := usecases.ReserveRequest{SKU: mustSKU(t, "SKU-1"), Quantity: mustQty(t, 2), DemandRef: "order-race"}
 	e, got := raceReserve(t, memory.NewDemandGuard(), []usecases.ReserveRequest{req, req})

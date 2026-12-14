@@ -162,29 +162,99 @@ func (r loggingReservations) FindByDemandRef(ctx context.Context, ref string) ([
 	return r.ReservationRepo.FindByDemandRef(ctx, ref)
 }
 
+func (r loggingReservations) Save(ctx context.Context, res *reservation.Reservation) error {
+	r.log.steps = append(r.log.steps, "save reservation")
+	return r.ReservationRepo.Save(ctx, res)
+}
+
+func assertSteps(t *testing.T, got, want []string) {
+	t.Helper()
+	if len(got) != len(want) {
+		t.Fatalf("steps %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("steps %v, want %v", got, want)
+		}
+	}
+}
+
 // The demand lock is the first step of the request, before the replay read
-// and before the lazy expiry's stock save, and is released only at the end:
-// no row of the demand is read for a decision or written before it is held.
+// and before any write, and is released only at the end. The unit the lazy
+// expiry releases and the draw then reserves on is written once, with both
+// changes, and the stock rows are written before the reservation rows.
 func TestReserveStock_TakesTheDemandLockBeforeTheReadAndTheLazyExpiry(t *testing.T) {
 	e, uc, _ := edgeReservation(t, time.Nanosecond)
 	log := &stepLog{}
-	unit := "su-1"
-	if units, _ := e.Stock.FindBySKU(ctx, mustSKU(t, "SKU-1")); len(units) == 1 {
-		unit = units[0].ID()
-	}
+	units, _ := e.Stock.FindBySKU(ctx, mustSKU(t, "SKU-1"))
 	uc.Stock = loggingStock{e.Stock, log}
 	uc.Reservations = loggingReservations{e.Reservations, log}
 	uc.Guard = loggingGuard{log, memory.NewDemandGuard()}
 	if _, err := uc.Execute(ctx, mustSKU(t, "SKU-1"), mustQty(t, 2), "order-edge"); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"lock order-edge", "read order-edge", "save " + unit, "save " + unit, "release order-edge"}
-	if len(log.steps) != len(want) {
-		t.Fatalf("steps %v, want %v", log.steps, want)
+	assertSteps(t, log.steps, []string{"lock order-edge", "read order-edge", "save " + units[0].ID(), "save reservation", "save reservation", "release order-edge"})
+	assertUsable(t, e, "SKU-1", 8)
+}
+
+// The lock order across demands (ADR 0059): every stock row of the scope is
+// written in ascending unit id, whatever the order the lazy expiry and the
+// draw touched them in. Here the expiry releases the unit with the HIGHER
+// id and the draw takes the lower one; the lower is still written first.
+func TestReserveStock_WritesTheStockRowsOfTheScopeInAscendingUnitID(t *testing.T) {
+	e := newEnv()
+	stowUnit(t, e, "SKU-1", "A-1-1", 10, 10)
+	stowUnit(t, e, "SKU-2", "A-1-2", 10, 10)
+	low, _ := e.Stock.FindBySKU(ctx, mustSKU(t, "SKU-1"))
+	high, _ := e.Stock.FindBySKU(ctx, mustSKU(t, "SKU-2"))
+	if low[0].ID() > high[0].ID() {
+		t.Fatalf("fixture: %s should sort before %s", low[0].ID(), high[0].ID())
 	}
-	for i := range want {
-		if log.steps[i] != want[i] {
-			t.Fatalf("steps %v, want %v", log.steps, want)
+	uc := &usecases.ReserveStock{Stock: e.Stock, Reservations: e.Reservations, Events: e.Events, Clock: e.Clock, Timeout: time.Minute, Guard: memory.NewDemandGuard()}
+	if _, err := uc.Execute(ctx, mustSKU(t, "SKU-2"), mustQty(t, 2), "order-sorted"); err != nil {
+		t.Fatal(err)
+	}
+	e.Clock.Advance(2 * time.Minute)
+	log := &stepLog{}
+	uc.Stock = loggingStock{e.Stock, log}
+	if _, err := uc.Execute(ctx, mustSKU(t, "SKU-1"), mustQty(t, 3), "order-sorted"); err != nil {
+		t.Fatal(err)
+	}
+	assertSteps(t, log.steps, []string{"save " + low[0].ID(), "save " + high[0].ID()})
+	assertUsable(t, e, "SKU-1", 7)
+	assertUsable(t, e, "SKU-2", 10)
+}
+
+// The demand lock is released on every path, not only when a reservation is
+// created: after a replay and after a refusal, the next request of the same
+// demand gets the lock and completes.
+func TestReserveStock_ReleasesTheDemandLockAfterAReplayAndARefusal(t *testing.T) {
+	e := newEnv()
+	stowUnit(t, e, "SKU-1", "A-1-1", 10, 10)
+	uc := &usecases.ReserveStock{Stock: e.Stock, Reservations: e.Reservations, Events: e.Events, Clock: e.Clock, Guard: memory.NewDemandGuard()}
+	reserve := func(qty int) error {
+		_, err := uc.Execute(ctx, mustSKU(t, "SKU-1"), mustQty(t, qty), "order-release")
+		return err
+	}
+	if err := reserve(2); err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []struct {
+		name string
+		qty  int
+	}{{"replay", 2}, {"refusal", 50}, {"after both", 3}} {
+		done := make(chan error, 1)
+		go func() { done <- reserve(step.qty) }()
+		select {
+		case err := <-done:
+			if step.name == "refusal" && !errors.Is(err, usecases.ErrInsufficientUsable) {
+				t.Fatalf("refusal: %v", err)
+			}
+			if step.name != "refusal" && err != nil {
+				t.Fatalf("%s: %v", step.name, err)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatalf("the request after the %s never got the demand lock", step.name)
 		}
 	}
 }

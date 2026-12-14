@@ -119,8 +119,8 @@ func raceN(t *testing.T, uc *usecases.ReserveStock, reqs []usecases.ReserveReque
 	return got
 }
 
-// Eight identical first attempts through the real pool, all past the fast
-// path before any commits: exactly one ACTIVE row, one decrement, one
+// Eight identical first attempts through the real pool, all arriving at the
+// demand lock together: exactly one ACTIVE row, one decrement, one
 // StockReserved outbox row, and every caller gets that reservation.
 func TestPostgres_DemandGuard_EightIdenticalRequests_HoldTheStockOnce(t *testing.T) {
 	const n = 8

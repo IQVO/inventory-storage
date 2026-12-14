@@ -78,8 +78,8 @@ func (uc *ReserveStock) ExecuteFor(ctx context.Context, req ReserveRequest) (*re
 		return nil, err
 	}
 
-	return uc.underDemandLock(ctx, req.DemandRef, func(ctx context.Context) (decision, error) {
-		return uc.decide(ctx, req)
+	return uc.underDemandLock(ctx, req.DemandRef, func(ctx context.Context, r *ReserveStock) (decision, error) {
+		return r.decide(ctx, req)
 	})
 }
 

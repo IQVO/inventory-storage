@@ -3,9 +3,9 @@ package ports
 import "context"
 
 // DemandGuard serialises the reservations of one demand (ADR 0059). Lock is
-// called first inside the UnitOfWork scope that commits a reservation: while
-// it is held no other scope can commit a reservation of the same demandRef,
-// so the in-scope re-read of the demand's reservations that follows is the
+// the first statement of the UnitOfWork scope that runs a reservation
+// request: while it is held no other request of the same demandRef can read,
+// expire or commit, so the read of the demand's reservations under it is the
 // last word on whether this request is a replay.
 //
 // The lock lasts until the scope ends. The Postgres adapter takes a

@@ -2,6 +2,7 @@ package memory_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -44,4 +45,25 @@ func TestDemandGuard_SerialisesOneDemandOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	again()
+}
+
+// A waiter whose ctx ends gives up with ctx.Err() and holds nothing: the
+// holder's release still frees the demand for the next request.
+func TestDemandGuard_AWaiterGivesUpWhenItsContextEnds(t *testing.T) {
+	g := memory.NewDemandGuard()
+	release, err := g.Lock(context.Background(), "D-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	defer cancel()
+	if _, err := g.Lock(ctx, "D-1"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("err = %v, want context.DeadlineExceeded", err)
+	}
+	release()
+	next, err := g.Lock(context.Background(), "D-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	next()
 }

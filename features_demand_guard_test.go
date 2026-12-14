@@ -9,10 +9,13 @@ import (
 	"fmt"
 	"net/http"
 	"sync"
+	"time"
 
 	"github.com/cucumber/godog"
 
 	"github.com/claudioed/inventory-storage/internal/adapters/outbound/memory"
+	"github.com/claudioed/inventory-storage/internal/application/ports"
+	"github.com/claudioed/inventory-storage/internal/domain/reservation"
 	"github.com/claudioed/inventory-storage/internal/domain/shared"
 	"github.com/claudioed/inventory-storage/internal/domain/stock"
 )
@@ -59,11 +62,53 @@ func (s copyingStock) FindBySKUAtSite(ctx context.Context, sku shared.SKU, site 
 	return copyStockUnits(s.StockRepo.FindBySKUAtSite(ctx, sku, site))
 }
 
+// meetingReservations lets the simultaneous-requests step force a meeting:
+// once armed for n requests, the first n reads of a demand wait for each
+// other (at most `patience`) before answering. With the demand lock in
+// place only one request can be at the read at a time, so the first one
+// waits out its patience and the second reads what the first committed;
+// without it both read the same empty demand and both reserve, which the
+// scenario then catches.
+type meetingReservations struct {
+	ports.ReservationRepo
+	mu       sync.Mutex
+	arrived  int
+	n        int
+	met      chan struct{}
+	patience time.Duration
+}
+
+func (r *meetingReservations) arm(n int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.arrived, r.n, r.met, r.patience = 0, n, make(chan struct{}), 300*time.Millisecond
+}
+
+func (r *meetingReservations) FindByDemandRef(ctx context.Context, demandRef string) ([]*reservation.Reservation, error) {
+	r.mu.Lock()
+	met, waiting := r.met, r.arrived < r.n
+	if waiting {
+		r.arrived++
+		if r.arrived == r.n {
+			close(r.met)
+		}
+	}
+	r.mu.Unlock()
+	if waiting {
+		select {
+		case <-met:
+		case <-time.After(r.patience):
+		}
+	}
+	return r.ReservationRepo.FindByDemandRef(ctx, demandRef)
+}
+
 // sameMomentIDs holds the reservation ids the simultaneous requests got.
 type sameMomentIDs struct{ ids []string }
 
 func (w *world) twoIdenticalReservationsAtTheSameMoment(ctx context.Context, qty int, sku, demandRef string) error {
 	payload := map[string]any{"sku": sku, "quantity": qty, "demandRef": demandRef}
+	w.meeting.arm(2)
 	start := make(chan struct{})
 	statuses := make([]int, 2)
 	bodies := make([][]byte, 2)
