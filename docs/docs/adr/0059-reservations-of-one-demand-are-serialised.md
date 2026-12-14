@@ -90,8 +90,10 @@ ledger, and the locks each takes, in order:
 |---|---|
 | `ReserveStock` / `ReserveFullCases` (`reserve_ordered_writes.go:79`; one scope; under an Idempotency-Key the key row comes first) | demand lock -> stock unit rows of the expiry AND the draw, ascending unit id (optimistic version) -> reservation rows (expired ones and the new one, ascending id) -> bin level rows in (bin, sku, owner) order -> outbox |
 | `RevokeReservation`, lazy expiry from `GetReservationsByDemandRef` (`reservation_expiry.go:44`) | stock unit rows of the allocations, ascending unit id -> reservation row -> bin level rows -> outbox (no demand lock) |
-| `ConfirmPick` (`confirm_pick.go:58`) | per allocation, ascending unit id: stock unit row, its bin row -> reservation row -> bin level rows -> outbox |
-| `ConfirmPicksForOrder` (`confirm_picks_for_order.go:343`) | `ConfirmPick` once per reservation of the line or order, in one transaction: each reservation's rows ascending, but NOT ascending across reservations (see below) |
+| `ConfirmPick` (`confirm_pick.go:66`, written by `confirm_pick_ordered_writes.go:66`) | (its own lazy expiry first, in a scope of its own: stock rows ascending -> reservation row) then one pick scope: bin rows ascending -> stock unit rows ascending -> reservation row -> bin level rows -> outbox |
+| `ConfirmPicksForOrder` (`confirm_picks_for_order.go:187`, flushed at `:191`) | processed-event claim -> order pick counter -> ONE pick scope for the whole batch (every reservation's lazy expiry and pick): bin rows ascending -> stock unit rows ascending (a unit two reservations share written once) -> reservation rows ascending -> bin level rows -> outbox |
+| `GetReservationsByDemandRef` (`get_reservations_by_demand_ref.go:44`, `:57`) | each timed-out reservation expired in a transaction of its own (`expireAllIfDue`), stock rows ascending -> reservation row |
+| `ReleaseTransferAllocation` (`release_transfer_allocation.go:230`) | one reservation: stock unit rows ascending -> reservation row -> ledger -> outbox |
 | `AllocateTransferStock` (`allocate_transfer_stock.go:196`) | stock unit rows ascending unit id -> reservation row -> transfer ledger -> outbox |
 | `RelocateStock` (and the relocation and replenishment task handlers that call it) (`relocate_stock.go:147`) | bins in id order -> stock unit rows ascending unit id -> relocation row -> level rows -> outbox |
 | `StowTote` (`stow_tote.go:141`) | bins in id order -> stock unit rows ascending unit id -> level rows -> outbox |
@@ -127,6 +129,9 @@ Why no cycle exists among these writers:
   writers sort them themselves and do not rely on that.
 - **Reservation rows after stock rows.** Every writer writes its reservation
   rows only after its stock rows.
+- **Bin rows before stock rows.** The writers that write bin rows (stows,
+  relocation, tote stow, confirm-pick) write them before their stock rows,
+  each set in ascending id; a reservation request writes no bin row.
 - **Bin level rows last, in one order.** Every writer advances bin level rows
   at the end of its transaction, sorted by (bin, sku, owner).
 - **The staged ledger (ADR 0058).** Its writers lock the staged row first and
@@ -134,13 +139,20 @@ Why no cycle exists among these writers:
   rows; a reservation request never touches a staged row. No cycle through
   the staged row.
 
-**Known exception.** `ConfirmPicksForOrder` confirms several reservations of
-one order in one transaction, each in ascending unit id but one reservation
-after the other. When two reservations of that order sit on units in opposite
-order to another transaction's (e.g. reservation 1 on B, reservation 2 on A,
-while a reservation request of another demand writes A then B), the two can
-still cycle and Postgres aborts one with `40P01`. It is not changed by this
-record.
+**Writers of several reservations in one transaction.** `ConfirmPicksForOrder`
+is the only use case that resolves more than one reservation in one
+transaction (besides the reservation scope's own lazy expiry). It writes the
+whole batch through one ordered buffer, so its stock rows are ascending across
+the batch, not per reservation. Pinned by
+`TestPostgres_ConfirmPicksForOrderAndAReservationOfAnotherDemand_DoNotDeadlock`
+(two reservations of one order line, the first on the higher unit id, against a
+reservation of another demand drawing on both units; with the batch written
+reservation by reservation it ended in `40P01`) and
+`TestPostgres_ConfirmPicksForOrder_AFailureRollsTheWholeBatchBack` (a failure
+on the second reservation leaves both ACTIVE, nothing picked, the event
+unclaimed). `GetReservationsByDemandRef` expires each reservation in its own
+transaction; revoke, confirm-pick and transfer release touch one reservation;
+the housekeeping sweeper deletes processed-event and idempotency rows only.
 
 ## Consequences
 
