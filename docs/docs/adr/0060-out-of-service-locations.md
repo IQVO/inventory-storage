@@ -53,7 +53,9 @@ location, and cycle counts read a bin as it is.
    replayed fact therefore re-applies harmlessly, and the replay at boot ends in
    the producer's state. `reason` and `expectedBackAt` are not read. A fact
    without `locationCode` or with an unparseable instant is dead-lettered. A
-   decommission evicts the bin, its open period included.
+   decommission evicts the bin, its open period included. A period is
+   recorded only for a slot the cache knows (registration precedes it in the
+   partition), so a taken fact replayed after a decommission records nothing.
 2. **A port answers the question.** `ports.BinServiceLookup.OutOfService(bin)`
    is served by the facility cache in `LOCATION_LOOKUP_MODE=kafka`. In `http`
    mode every bin answers in service (fail open, as an unknown classification

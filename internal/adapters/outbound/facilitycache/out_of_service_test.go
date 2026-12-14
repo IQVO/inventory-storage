@@ -66,29 +66,29 @@ func assertOutOfService(t *testing.T, c *Consumer, want bool) {
 }
 
 func TestAnUnseenLocationIsInService(t *testing.T) {
-	assertOutOfService(t, newTestConsumer(nil, nil), false)
+	assertOutOfService(t, registeredConsumer(t), false)
 }
 
 func TestTakenOutOfServiceMarksTheLocation(t *testing.T) {
-	c := newTestConsumer(nil, nil)
+	c := registeredConsumer(t)
 	applyAll(t, c, taken(t, "2026-12-13T10:00:00Z"))
 	assertOutOfService(t, c, true)
 }
 
 func TestReturnedToServiceClearsTheLocation(t *testing.T) {
-	c := newTestConsumer(nil, nil)
+	c := registeredConsumer(t)
 	applyAll(t, c, taken(t, "2026-12-13T10:00:00Z"), returned(t, "2026-12-13T10:00:00Z", "2026-12-14T08:30:00Z"))
 	assertOutOfService(t, c, false)
 }
 
 func TestAReturnWithoutAKnownStartClearsTheLocation(t *testing.T) {
-	c := newTestConsumer(nil, nil)
+	c := registeredConsumer(t)
 	applyAll(t, c, taken(t, "2026-12-13T10:00:00Z"), returned(t, "", "2026-12-14T08:30:00Z"))
 	assertOutOfService(t, c, false)
 }
 
 func TestARedeliveredFactReappliesHarmlessly(t *testing.T) {
-	c := newTestConsumer(nil, nil)
+	c := registeredConsumer(t)
 	same := serviceEvent(t, takenOutOfService, "evt-1", map[string]any{"reason": "REPAIR", "since": "2026-12-13T10:00:00Z"})
 	applyAll(t, c, same, same)
 	assertOutOfService(t, c, true)
@@ -98,7 +98,7 @@ func TestARedeliveredFactReappliesHarmlessly(t *testing.T) {
 }
 
 func TestAReplayOfSeveralPeriodsEndsInTheLastState(t *testing.T) {
-	c := newTestConsumer(nil, nil)
+	c := registeredConsumer(t)
 	applyAll(t, c,
 		taken(t, "2026-12-01T10:00:00Z"), returned(t, "2026-12-01T10:00:00Z", "2026-12-02T10:00:00Z"),
 		taken(t, "2026-12-13T10:00:00Z"))
@@ -106,31 +106,31 @@ func TestAReplayOfSeveralPeriodsEndsInTheLastState(t *testing.T) {
 }
 
 func TestAnOlderReturnDoesNotClearANewerPeriod(t *testing.T) {
-	c := newTestConsumer(nil, nil)
+	c := registeredConsumer(t)
 	applyAll(t, c, taken(t, "2026-12-13T10:00:00Z"), returned(t, "2026-12-01T10:00:00Z", "2026-12-02T10:00:00Z"))
 	assertOutOfService(t, c, true)
 }
 
 func TestAReturnAtTheSameInstantAsTheStartClearsIt(t *testing.T) {
-	c := newTestConsumer(nil, nil)
+	c := registeredConsumer(t)
 	applyAll(t, c, taken(t, "2026-12-13T10:00:00Z"), returned(t, "", "2026-12-13T10:00:00Z"))
 	assertOutOfService(t, c, false)
 }
 
 func TestAnOlderPeriodArrivingAfterItsReturnStaysEnded(t *testing.T) {
-	c := newTestConsumer(nil, nil)
+	c := registeredConsumer(t)
 	applyAll(t, c, returned(t, "2026-12-13T10:00:00Z", "2026-12-14T08:30:00Z"), taken(t, "2026-12-13T10:00:00Z"))
 	assertOutOfService(t, c, false)
 }
 
 func TestAPeriodStartingAfterTheLastReturnMarksTheLocation(t *testing.T) {
-	c := newTestConsumer(nil, nil)
+	c := registeredConsumer(t)
 	applyAll(t, c, returned(t, "", "2026-12-14T08:30:00Z"), taken(t, "2026-12-14T08:30:01Z"))
 	assertOutOfService(t, c, true)
 }
 
 func TestDecommissionEvictsTheOutOfServiceMark(t *testing.T) {
-	c := newTestConsumer(nil, nil)
+	c := registeredConsumer(t)
 	applyAll(t, c, taken(t, "2026-12-13T10:00:00Z"), slotEvent(t, decommissioned, outOfServiceBinKey, ""))
 	assertOutOfService(t, c, false)
 }
@@ -148,7 +148,7 @@ func TestAnOutOfServiceFactWithoutItsRequiredFieldsIsRefused(t *testing.T) {
 	cases["taken without a code"], _ = json.Marshal(env)
 	for name, raw := range cases {
 		t.Run(name, func(t *testing.T) {
-			c := newTestConsumer(nil, nil)
+			c := registeredConsumer(t)
 			if err := c.apply(raw); err == nil {
 				t.Fatal("apply accepted it, want an error (dead-letter)")
 			}
@@ -158,13 +158,13 @@ func TestAnOutOfServiceFactWithoutItsRequiredFieldsIsRefused(t *testing.T) {
 }
 
 func TestAPeriodStartingAtTheInstantOfTheLastReturnStaysInService(t *testing.T) {
-	c := newTestConsumer(nil, nil)
+	c := registeredConsumer(t)
 	applyAll(t, c, returned(t, "", "2026-12-14T08:30:00Z"), taken(t, "2026-12-14T08:30:00Z"))
 	assertOutOfService(t, c, false)
 }
 
 func TestAnOlderStartDoesNotMoveTheOpenPeriodBack(t *testing.T) {
-	c := newTestConsumer(nil, nil)
+	c := registeredConsumer(t)
 	applyAll(t, c,
 		taken(t, "2026-12-13T10:00:00Z"),
 		taken(t, "2026-12-01T10:00:00Z"),
@@ -173,11 +173,40 @@ func TestAnOlderStartDoesNotMoveTheOpenPeriodBack(t *testing.T) {
 }
 
 func TestALateOlderReturnKeepsTheNewestReturn(t *testing.T) {
-	c := newTestConsumer(nil, nil)
+	c := registeredConsumer(t)
 	applyAll(t, c,
 		taken(t, "2026-12-13T10:00:00Z"),
 		returned(t, "2026-12-13T10:00:00Z", "2026-12-14T08:30:00Z"),
 		returned(t, "2026-12-01T10:00:00Z", "2026-12-02T10:00:00Z"),
 		taken(t, "2026-12-13T10:00:00Z"))
 	assertOutOfService(t, c, false)
+}
+
+// registeredConsumer is a cache that already knows the slot: facility-layout
+// registers a slot before any fact about its service (same partition).
+func registeredConsumer(t *testing.T) *Consumer {
+	t.Helper()
+	c := newTestConsumer(nil, nil)
+	applyAll(t, c, slotEvent(t, registered, outOfServiceBinKey, ""))
+	return c
+}
+
+func TestATakenFactForAnUnknownSlotRecordsNoPeriod(t *testing.T) {
+	c := newTestConsumer(nil, nil)
+	applyAll(t, c, taken(t, "2026-12-13T10:00:00Z"))
+	assertOutOfService(t, c, false)
+}
+
+// A republished taken fact replayed after the slot's decommission must not
+// leave a retired code refusing stock forever.
+func TestATakenFactAfterTheDecommissionRecordsNoPeriod(t *testing.T) {
+	c := registeredConsumer(t)
+	applyAll(t, c,
+		taken(t, "2026-12-13T10:00:00Z"),
+		slotEvent(t, decommissioned, outOfServiceBinKey, ""),
+		taken(t, "2026-12-14T10:00:00Z"))
+	assertOutOfService(t, c, false)
+	if attrs, _ := c.GetSlotAttributes(context.Background(), outOfServiceBinKey); attrs.Known {
+		t.Fatal("the decommissioned slot came back")
+	}
 }

@@ -45,6 +45,12 @@ func (c *Consumer) applyTakenOutOfService(dataAs func(any) error) error {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	// A period is recorded only for a slot the cache knows: registration
+	// precedes it in the partition, and a fact replayed after a decommission
+	// must not leave a retired code refusing stock.
+	if _, known := c.slots[code]; !known {
+		return nil
+	}
 	p := c.outOfService[code]
 	if !p.returnedAt.IsZero() && !since.After(p.returnedAt) {
 		return nil
