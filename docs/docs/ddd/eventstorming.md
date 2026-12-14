@@ -189,7 +189,7 @@ flowchart LR
     PJ["Projector policy<br/>upsert per SKU, bin, hour"]:::policy
     FA["Flow and Accuracy report"]:::readmodel
     OA["warehouse-ops-agent"]:::external
-    H8["Overage is reported but never<br/>reconciled, needs a receiving process"]:::hotspot
+    H8["Decided 2026-12-12: an overage is recorded as an OPEN CountOverage<br/>and a human approves (books stock) or rejects it (ADR 0057)"]:::decided
 
     IC --> RCC --> SU
     SU --> DD --> SHORT --> IU
@@ -208,6 +208,7 @@ flowchart LR
     classDef readmodel fill:#7dcea0,stroke:#1e8449,color:#000
     classDef external fill:#f1948a,stroke:#922b21,color:#000
     classDef hotspot fill:#e74c3c,stroke:#78281f,color:#fff
+    classDef decided fill:#a9dfbf,stroke:#1e8449,color:#000
 ```
 
 Source: `internal/application/usecases/run_cycle_count.go`,
@@ -226,7 +227,7 @@ Omitted: the clean-count branch (only `CycleCountCompleted` with
 | StockUnit, Bin, Reservation, ProductClassification | Aggregate | `internal/domain/stock`, `location`, `reservation`, `product` |
 | StockReceived, ItemStowed, LocationRecorded, StockReserved, ReservationRevoked, ReservationExpired, StockPicked, ItemUnlocated, CycleCountCompleted, DiscrepancyDetected | Domain Event | `internal/domain/shared/events.go` |
 | ProductClassified | Domain Event (external, product-master's) | consumed in `internal/adapters/inbound/kafka/product_master_consumer.go` (ADR 0034); this service no longer raises or publishes one |
-| ZoneRegistered, LocationSlotRegistered, LocationSlotDecommissioned | Domain Event (external) | consumed in `internal/adapters/outbound/facilitycache/consumer.go` |
+| ZoneRegistered, LocationSlotRegistered, LocationSlotDecommissioned, LocationSlotTakenOutOfService, LocationSlotReturnedToService | Domain Event (external) | consumed in `internal/adapters/outbound/facilitycache/consumer.go` |
 | TaskCompleted | Domain Event (external) | consumed in `internal/adapters/inbound/kafka/task_completed_consumer.go` (ADR 0035) |
 | Placement check | Policy | `StowStock.checkPlacement` |
 | Same-bin DOT segregation | Policy | `StowStock.checkSegregation`, `product.Incompatible` |
@@ -251,6 +252,6 @@ Omitted: the clean-count branch (only `CycleCountCompleted` with
 | H5 | **Decided 2026-10-06: kept** (ADR 0003) — no background sweeper for timed-out reservations; expiry stays lazy | [Domain Events](./domain-events.md#lazy-expiry-no-sweeper-resolved-at-the-next-read); ADR 0003 |
 | H6 | Decided 2026-12-13: the `ReserveStock` replay guard is hard per `demandRef` (one transaction per request, demand advisory lock first, ADR 0059); it was best effort under concurrency | ADR 0059; `ReserveStock.commit` in `reserve_stock.go` |
 | H7 | **Decided 2026-10-07 (audit decision 18; supersedes the counting of 17a for line-aware work): confirm-pick is event-driven and PER LINE** ([ADR 0036](/docs/adr/0036), builds on ADR 0035) — picks are confirmed from fulfillment-execution's `TaskCompleted` (PICK, `order_ref`, `line_no`), never a sync REST/MCP call. order-management sends `lineNo` on `POST /reservations`, the Reservation stores it (`reservations.line_no`) and the event carries the task's `line_no`, so the consumer confirms exactly the ACTIVE reservation of (`order_ref`, `line_no`); the order's other lines stay ACTIVE. This closes ADR 0035's "one pick early" edge for line-aware events. The ADR 0035 counting (`order_pick_progress`, confirm on the order's LAST pick, never early) remains as the backward-compatible fallback for events without `line_no` and reservations with a NULL `line_no`. An expired one is skipped and counted | [ADR 0036](/docs/adr/0036), [ADR 0035](/docs/adr/0035), [Context Relationships](./context-relationships.md) |
-| H8 | Cycle-count overage is reported, never reconciled | `run_cycle_count.go` comment; [Use Cases](./use-cases.md) |
+| H8 | ~~Cycle-count overage is reported, never reconciled~~ **Resolved 2026-12-12** ([ADR 0057](/docs/adr/0057-cycle-count-overage-reconciliation)): `RunCycleCount` records each surplus as an `OPEN` `CountOverage` (split by the optional per-SKU `lines` of the count); `ReconcileCountOverage` APPROVES it (a loose stock unit under the rules of a stow, `BinStockLevelChanged` COUNT, `CountOverageReconciled`) or REJECTS it (`CountOverageRejected`, nothing booked). A bare bin-wide count still never invents a SKU: the approval supplies it | [ADR 0057](/docs/adr/0057-cycle-count-overage-reconciliation); [Use Cases](./use-cases.md) |
 | H9 | Short picks are not modelled: a Task carries no SKU or quantity, so a confirmed line's whole reserved quantity is picked (per-line identity, ADR 0036, makes partial picks expressible, but they still need per-line quantities in wes-work-planning's WorkUnit and fulfillment-execution's Task, and a business rule no ADR specifies) | [ADR 0035](/docs/adr/0035), [ADR 0036](/docs/adr/0036) |
 | H10 | ~~A receiving hold is booked in full, so units already stowed are counted twice~~ **Resolved 2026-12-13**: a persisted staged stock ledger per (SKU, owner); a hold moves only the staged units and `StagedHoldShortfall` reports the rest; a stow stays lenient and counts its overdraw | [ADR 0058](/docs/adr/0058) |

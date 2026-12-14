@@ -69,6 +69,10 @@ type adapterSet struct {
 	// process's meter exists.
 	held        ports.HeldStockRepo
 	heldMetrics ports.HeldStockMetrics
+	// overages backs the CountOverage aggregate (ADR 0057): the surplus a
+	// cycle count found, awaiting a human decision.
+	overages ports.CountOverageRepo
+
 	// staged is the staged stock ledger (ADR 0058): every receipt adds to it,
 	// every stow of received goods draws from it and a receiving hold moves
 	// what is still staged. stagedMetrics counts stow overdraws; set by run().
@@ -180,6 +184,7 @@ func postgresRepos(pool *pgxpool.Pool) adapterSet {
 		bookings:            postgres.NewReceiptBookingRepo(pool),
 		packaging:           postgres.NewPackagingViewRepo(pool),
 		held:                postgres.NewHeldStockRepo(pool),
+		overages:            postgres.NewCountOverageRepo(pool),
 		staged:              postgres.NewStagedStockRepo(pool),
 		demandGuard:         postgres.NewDemandGuard(),
 		// UnitOfWork brackets every use case's Save(s) + Publish(es) in

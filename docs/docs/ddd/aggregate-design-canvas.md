@@ -102,8 +102,8 @@ cycle count that finds stock missing must always be able to say so.
   drew from, in the same transaction.
 - **Cycle-count shortfall.** `RunCycleCount` marks whole units `UNLOCATED`
   until the shortfall is covered, so lost stock stops counting toward usable
-  at once. Overage is not corrected here — it is reported for a separate
-  receiving/audit process.
+  at once. Overage is not corrected here — it is recorded as an OPEN
+  `CountOverage` that `ReconcileCountOverage` approves or rejects (ADR 0057).
 - **Concurrent modification.** A lost version race surfaces as `409`; the
   caller re-fetches and retries.
 

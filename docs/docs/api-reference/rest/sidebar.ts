@@ -42,6 +42,34 @@ const sidebar: SidebarsConfig = {
     },
     {
       type: "category",
+      label: "CountOverages",
+      link: {
+        type: "doc",
+        id: "api-reference/rest/count-overages",
+      },
+      items: [
+        {
+          type: "doc",
+          id: "api-reference/rest/list-count-overages",
+          label: "List the surplus cycle counts found",
+          className: "api-method get",
+        },
+        {
+          type: "doc",
+          id: "api-reference/rest/get-count-overage",
+          label: "Read one count overage",
+          className: "api-method get",
+        },
+        {
+          type: "doc",
+          id: "api-reference/rest/decide-count-overage",
+          label: "Approve or reject a cycle-count overage",
+          className: "api-method post",
+        },
+      ],
+    },
+    {
+      type: "category",
       label: "HeldStock",
       link: {
         type: "doc",

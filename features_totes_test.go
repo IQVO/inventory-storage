@@ -296,6 +296,7 @@ var toteRefusalStatus = map[string]int{
 	"tote-reserved":                        http.StatusConflict,
 	"automated-storage-requires-container": http.StatusConflict,
 	"hazmat-zone-required":                 http.StatusConflict,
+	"location-out-of-service":              http.StatusConflict,
 }
 
 // theToteActionIsRefusedWith asserts a problem+json answer with the status

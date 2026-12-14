@@ -56,6 +56,9 @@ type StowTransferStock struct {
 	// LocationTypes keeps loose stock out of an AutomatedStorage bin (ADR
 	// 0054). Optional: nil applies no such rule.
 	LocationTypes ports.BinLocationTypeLookup
+	// Services refuses a stow into a bin facility-layout has out of service
+	// (ADR 0060). Optional: nil applies no such rule.
+	Services ports.BinServiceLookup
 }
 
 // StowBin is one requested destination placement: bin_id plus the
@@ -205,6 +208,9 @@ func (uc *StowTransferStock) loadStowLegs(ctx context.Context, receipt *transfer
 			return nil, ErrBinNotFound
 		}
 		if err := refuseLooseInto(ctx, uc.LocationTypes, req.BinID); err != nil {
+			return nil, err
+		}
+		if err := refuseOutOfService(ctx, uc.Services, req.BinID); err != nil {
 			return nil, err
 		}
 		if !bin.IsAtSite(receipt.DestinationSiteID()) {

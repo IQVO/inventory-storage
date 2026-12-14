@@ -13,7 +13,7 @@ import (
 // POST /reservations and the full-case reservation share the one guard.
 func TestBuildServer_WiresTheDemandGuardIntoEveryReservation(t *testing.T) {
 	set := memoryAdapters(quietLogger())
-	s := buildServer(set, system.Clock{}, nil, noHandlingUnits{}, noLocationTypes{}, nil, nil)
+	s := buildServer(set, system.Clock{}, nil, noHandlingUnits{}, noLocationTypes{}, noServices{}, nil, nil)
 	if s.ReserveStock.Guard == nil || s.ReserveStock.Guard != set.demandGuard {
 		t.Fatal("POST /reservations must lock the demand")
 	}

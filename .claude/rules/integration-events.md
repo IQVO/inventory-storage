@@ -94,6 +94,9 @@ analytics feed — same `type`, `subject`, Kafka key and `data`, only the
 exception-management (`DiscrepancyDetected`, `ItemUnlocated`) and
 returns-processing (`ItemStowed`); a change to their payload is a `.v2`
 type, never an edit.
+The count-overage decisions `bin.CountOverageReconciled` and
+`bin.CountOverageRejected` (ADR 0057, key = subject = bin id) are integration-only
+and have no consumer yet (`x-no-consumer-reason` in the spec).
 The Kafka adapter's `switch` has a `default: return nil` branch that
 silently drops every other domain event — deliberate, not an oversight.
 `apis/asyncapi.yaml` documents the full 13-message catalog (all four
@@ -316,8 +319,11 @@ not the event stream.
   `LOCATION_LOOKUP_MODE=kafka` (requires `KAFKA_BROKERS`); `http` is the
   synchronous facility-layout rollback, `permissive` (default) does no lookup.
 - Applies `com.warehouse.wms.facility-layout.zone.ZoneRegistered`,
-  `com.warehouse.wms.facility-layout.locationslot.LocationSlotRegistered` and
-  `com.warehouse.wms.facility-layout.locationslot.LocationSlotDecommissioned`
+  `com.warehouse.wms.facility-layout.locationslot.LocationSlotRegistered`,
+  `com.warehouse.wms.facility-layout.locationslot.LocationSlotDecommissioned` and
+  the out-of-service period facts `...LocationSlotTakenOutOfService` /
+  `...LocationSlotReturnedToService` (ADR 0060: a bin with an open period takes
+  no new stock; ordered by the producer's `since` / `returnedAt`)
   (FULL type match) into an in-memory zone/slot map. A message that is not a
   valid CloudEvent is dead-lettered to `<topic>.dlq` and readiness still
   advances past it. Replays from `FirstOffset` on every start under a

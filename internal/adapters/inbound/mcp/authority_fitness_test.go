@@ -24,6 +24,8 @@ var wantAuthority = map[string]string{
 	"get_container":                      "L1",
 	"get_relocation":                     "L1",
 	"list_held_stock":                    "L1",
+	"list_count_overages":                "L1",
+	"reconcile_count_overage":            "L3",
 	"get_inventory_flow_accuracy_report": "L1",
 	"revoke_reservation":                 "L3",
 }

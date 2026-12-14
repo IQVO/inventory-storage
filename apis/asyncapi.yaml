@@ -222,6 +222,8 @@ channels:
           - $ref: "#/components/messages/StockHeld"
           - $ref: "#/components/messages/StockReleased"
           - $ref: "#/components/messages/StockDispositioned"
+          - $ref: "#/components/messages/CountOverageReconciled"
+          - $ref: "#/components/messages/CountOverageRejected"
           - $ref: "#/components/messages/StagedHoldShortfall"
 
   warehouse.inventory.analytics:
@@ -299,13 +301,17 @@ channels:
 
   warehouse.facility.events:
     description: |
-      facility-layout's integration topic. Consumed ONLY for the four types the
-      facility cache dispatches on (ADR 0024 / this repo's ADR 0047):
+      facility-layout's integration topic. Consumed ONLY for the six types the
+      facility cache dispatches on (ADR 0024 / this repo's ADR 0047, ADR 0060):
       `ZoneRegistered` (zone classification: temperature + hazmat, for stow
       legality), `LocationSlotRegistered` (slot existence, zone and optional
       handling unit), `LocationSlotDecommissioned` (evict the slot; the stow
-      check then fails open for it) and `LocationSlotHandlingUnitDeclared`
-      (set/change a bin's handling unit, ADR 0040). The consumer rebuilds an
+      check then fails open for it), `LocationSlotHandlingUnitDeclared`
+      (set/change a bin's handling unit, ADR 0040) and
+      `LocationSlotTakenOutOfService` / `LocationSlotReturnedToService` (open
+      and close a bin's out-of-service period, ordered by the producer's
+      `since` and `returnedAt`; while open, every REST write of stock into the
+      bin answers 409 location-out-of-service, ADR 0060). The consumer rebuilds an
       in-memory cache from the topic's FULL history on every start (offset
       reset to the first offset) under a dedicated PER-PROCESS consumer group
       `inventory-storage-facility-location-cache-<host>-<pid>-<nanos>`
@@ -329,6 +335,8 @@ channels:
           - $ref: "#/components/messages/FacilityLayoutLocationSlotRegistered"
           - $ref: "#/components/messages/FacilityLayoutLocationSlotDecommissioned"
           - $ref: "#/components/messages/FacilityLayoutLocationSlotHandlingUnitDeclared"
+          - $ref: "#/components/messages/FacilityLayoutLocationSlotTakenOutOfService"
+          - $ref: "#/components/messages/FacilityLayoutLocationSlotReturnedToService"
 
   warehouse.slotting-optimization.events:
     description: |
@@ -768,6 +776,40 @@ components:
           description: Consumed from facility-layout.
       payload:
         $ref: "#/components/schemas/FacilityLayoutLocationSlotHandlingUnitDeclaredEvent"
+    FacilityLayoutLocationSlotTakenOutOfService:
+      name: FacilityLayoutLocationSlotTakenOutOfService
+      title: LocationSlotTakenOutOfService (from facility-layout, consumed)
+      summary: A slot stopped taking work for a while (facility-layout ADR 0052).
+      description: >
+        CONSUMED, not produced. Pinned by facility-layout's `apis/asyncapi.yaml`:
+        type `com.warehouse.wms.facility-layout.locationslot.LocationSlotTakenOutOfService`,
+        `source=/warehouse/facility-layout`, subject and Kafka key = the locationCode.
+        Opens the bin's out-of-service period in the facility cache (ADR 0060).
+        Only the fields the facility cache relies on are listed; the producer's
+        own AsyncAPI is authoritative and unknown fields are ignored.
+      contentType: application/cloudevents+json
+      tags:
+        - name: facility-layout
+          description: Consumed from facility-layout.
+      payload:
+        $ref: "#/components/schemas/FacilityLayoutLocationSlotTakenOutOfServiceEvent"
+    FacilityLayoutLocationSlotReturnedToService:
+      name: FacilityLayoutLocationSlotReturnedToService
+      title: LocationSlotReturnedToService (from facility-layout, consumed)
+      summary: A slot that was out of service takes work again (facility-layout ADR 0052).
+      description: >
+        CONSUMED, not produced. Pinned by facility-layout's `apis/asyncapi.yaml`:
+        type `com.warehouse.wms.facility-layout.locationslot.LocationSlotReturnedToService`,
+        `source=/warehouse/facility-layout`, subject and Kafka key = the locationCode.
+        Closes the bin's out-of-service period unless it started after
+        `returnedAt` (ADR 0060). Only the fields the facility cache relies on
+        are listed; unknown fields are ignored.
+      contentType: application/cloudevents+json
+      tags:
+        - name: facility-layout
+          description: Consumed from facility-layout.
+      payload:
+        $ref: "#/components/schemas/FacilityLayoutLocationSlotReturnedToServiceEvent"
 
     SlottingSlotPlanApproved:
       name: SlottingSlotPlanApproved
@@ -1185,6 +1227,69 @@ components:
               asn_number: ASN-1
               line_no: 2
               decided_at: "2026-08-21T22:00:00Z"
+    CountOverageReconciled:
+      x-no-consumer-reason: "pending: cycle-count overage fact (ADR 0057); exception-management does not consume it yet and no consumer is declared in any fleet spec"
+      name: CountOverageReconciled
+      title: Count Overage Reconciled
+      summary: A cycle-count overage was approved and booked as stock.
+      description: >-
+        Raised when a human APPROVES the surplus a cycle count found (ADR 0057), in the same transaction that books the stock unit. `stock_unit_id` is the unit the surplus became in the counted bin; the level change itself is carried by `BinStockLevelChanged` with reason `COUNT`. The overage was first reported by `DiscrepancyDetected` (keyed by the same bin id, so both stay ordered on one partition). Kafka key and `subject` are the bin id.
+      contentType: application/cloudevents+json
+      tags:
+        - name: cycle-count
+          description: Raised by the count-overage use cases (ADR 0057).
+      payload:
+        $ref: "#/components/schemas/CountOverageReconciledEvent"
+      examples:
+        - name: approved
+          summary: A surplus of 5 SKU-1 was approved and booked.
+          payload:
+            specversion: "1.0"
+            id: 0b7c4a1e-2f3d-4e5a-8b6c-7d8e9f0a1b2c
+            source: /warehouse/inventory-storage
+            type: com.warehouse.wms.inventory-storage.bin.CountOverageReconciled
+            subject: WH1-STOR-AMB-A01-01-01-A
+            time: "2026-08-21T22:00:00Z"
+            datacontenttype: application/json
+            dataschema: urn:warehouse:inventory-storage:events:CountOverageReconciled:v1
+            data:
+              overage_id: co-1
+              bin_id: WH1-STOR-AMB-A01-01-01-A
+              sku: SKU-1
+              quantity: 5
+              decision: APPROVE
+              stock_unit_id: su-9a1e0f3c-2b4d-4c6e-8f00-112233445566
+    CountOverageRejected:
+      x-no-consumer-reason: "pending: cycle-count overage fact (ADR 0057); exception-management does not consume it yet and no consumer is declared in any fleet spec"
+      name: CountOverageRejected
+      title: Count Overage Rejected
+      summary: A cycle-count overage was rejected; nothing was booked.
+      description: >-
+        Raised when a human REJECTS the surplus a cycle count found (ADR 0057): the surplus was a miscount and no stock was booked, so no `BinStockLevelChanged` follows. `sku` is absent when the count named none. Kafka key and `subject` are the bin id.
+      contentType: application/cloudevents+json
+      tags:
+        - name: cycle-count
+          description: Raised by the count-overage use cases (ADR 0057).
+      payload:
+        $ref: "#/components/schemas/CountOverageRejectedEvent"
+      examples:
+        - name: rejected
+          summary: A surplus of 5 was rejected.
+          payload:
+            specversion: "1.0"
+            id: 0b7c4a1e-2f3d-4e5a-8b6c-7d8e9f0a1b2c
+            source: /warehouse/inventory-storage
+            type: com.warehouse.wms.inventory-storage.bin.CountOverageRejected
+            subject: WH1-STOR-AMB-A01-01-01-A
+            time: "2026-08-21T22:00:00Z"
+            datacontenttype: application/json
+            dataschema: urn:warehouse:inventory-storage:events:CountOverageRejected:v1
+            data:
+              overage_id: co-1
+              bin_id: WH1-STOR-AMB-A01-01-01-A
+              sku: SKU-1
+              quantity: 5
+              decision: REJECT
     StagedHoldShortfall:
       name: StagedHoldShortfall
       title: Staged Hold Shortfall
@@ -2869,6 +2974,72 @@ components:
               type: string
               enum: [EACH, CASE, PALLET]
 
+    FacilityLayoutLocationSlotTakenOutOfServiceEvent:
+      type: object
+      description: >
+        CloudEvents 1.0 envelope of facility-layout's LocationSlotTakenOutOfService as consumed here
+        (not composed from CloudEventBase, whose `source` is this service's own).
+      required: [specversion, id, source, type, subject, time, datacontenttype, data]
+      properties:
+        specversion: { type: string, enum: ["1.0"] }
+        id:
+          type: string
+          description: CloudEvents id. A redelivery re-applies harmlessly (the state is ordered by `since`).
+        source: { type: string, enum: ["/warehouse/facility-layout"] }
+        type:
+          type: string
+          const: "com.warehouse.wms.facility-layout.locationslot.LocationSlotTakenOutOfService"
+        subject:
+          type: string
+          description: The locationCode (also the Kafka key).
+        time: { type: string, format: date-time }
+        datacontenttype: { type: string, enum: ["application/json"] }
+        dataschema:
+          type: string
+          description: urn:warehouse:facility-layout:events:LocationSlotTakenOutOfService:v1
+        data:
+          type: object
+          required: [locationCode, since]
+          properties:
+            locationCode: { type: string }
+            since:
+              type: string
+              format: date-time
+              description: Start of the period; orders the facts of one location.
+
+    FacilityLayoutLocationSlotReturnedToServiceEvent:
+      type: object
+      description: >
+        CloudEvents 1.0 envelope of facility-layout's LocationSlotReturnedToService as consumed here
+        (not composed from CloudEventBase, whose `source` is this service's own).
+      required: [specversion, id, source, type, subject, time, datacontenttype, data]
+      properties:
+        specversion: { type: string, enum: ["1.0"] }
+        id:
+          type: string
+          description: CloudEvents id. A redelivery re-applies harmlessly (the state is ordered by `returnedAt`).
+        source: { type: string, enum: ["/warehouse/facility-layout"] }
+        type:
+          type: string
+          const: "com.warehouse.wms.facility-layout.locationslot.LocationSlotReturnedToService"
+        subject:
+          type: string
+          description: The locationCode (also the Kafka key).
+        time: { type: string, format: date-time }
+        datacontenttype: { type: string, enum: ["application/json"] }
+        dataschema:
+          type: string
+          description: urn:warehouse:facility-layout:events:LocationSlotReturnedToService:v1
+        data:
+          type: object
+          required: [locationCode, returnedAt]
+          properties:
+            locationCode: { type: string }
+            returnedAt:
+              type: string
+              format: date-time
+              description: When the location came back; a period that started after it stays open.
+
     ProductMasterProductClassifiedEvent:
       type: object
       description: >
@@ -3657,6 +3828,93 @@ components:
                   type: string
                   description: When it was decided (the service clock).
                   format: date-time
+
+    CountOverageReconciledEvent:
+      description: CloudEvents envelope for a CountOverageReconciled domain event (ADR 0057).
+      allOf:
+        - $ref: "#/components/schemas/CloudEventBase"
+        - type: object
+          required:
+            - type
+            - data
+          properties:
+            type:
+              type: string
+              description: Fixed event type for CountOverageReconciled.
+              const: "com.warehouse.wms.inventory-storage.bin.CountOverageReconciled"
+            subject:
+              type: string
+              description: The bin id (also the Kafka key).
+            dataschema:
+              type: string
+              description: urn:warehouse:inventory-storage:events:CountOverageReconciled:v1
+              pattern: "^urn:warehouse:inventory-storage:events:CountOverageReconciled:v1$"
+            data:
+              type: object
+              required: [overage_id, bin_id, sku, quantity, decision, stock_unit_id]
+              properties:
+                overage_id:
+                  type: string
+                  description: The count overage that was approved.
+                bin_id:
+                  type: string
+                  description: The bin the surplus was counted in and booked into.
+                sku:
+                  type: string
+                  description: The SKU booked (the counted one, or the one the approval supplied).
+                quantity:
+                  type: integer
+                  description: The surplus booked, in eaches.
+                  minimum: 1
+                decision:
+                  type: string
+                  description: The decision; always APPROVE here.
+                  enum: [APPROVE]
+                stock_unit_id:
+                  type: string
+                  description: The stock unit the surplus became.
+
+    CountOverageRejectedEvent:
+      description: CloudEvents envelope for a CountOverageRejected domain event (ADR 0057).
+      allOf:
+        - $ref: "#/components/schemas/CloudEventBase"
+        - type: object
+          required:
+            - type
+            - data
+          properties:
+            type:
+              type: string
+              description: Fixed event type for CountOverageRejected.
+              const: "com.warehouse.wms.inventory-storage.bin.CountOverageRejected"
+            subject:
+              type: string
+              description: The bin id (also the Kafka key).
+            dataschema:
+              type: string
+              description: urn:warehouse:inventory-storage:events:CountOverageRejected:v1
+              pattern: "^urn:warehouse:inventory-storage:events:CountOverageRejected:v1$"
+            data:
+              type: object
+              required: [overage_id, bin_id, quantity, decision]
+              properties:
+                overage_id:
+                  type: string
+                  description: The count overage that was rejected.
+                bin_id:
+                  type: string
+                  description: The bin the surplus was counted in.
+                sku:
+                  type: string
+                  description: The SKU the count named; absent when it named none.
+                quantity:
+                  type: integer
+                  description: The surplus that was not booked, in eaches.
+                  minimum: 1
+                decision:
+                  type: string
+                  description: The decision; always REJECT here.
+                  enum: [REJECT]
 
     StagedHoldShortfallEvent:
       description: CloudEvents envelope for a StagedHoldShortfall domain event (ADR 0058).

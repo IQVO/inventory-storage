@@ -25,3 +25,22 @@ checks.positive_data_acceptance.expected-statuses = ["2xx", "400", "401", "403",
 [[operations]]
 include-operation-id = "listHeldStock"
 checks.positive_data_acceptance.expected-statuses = ["2xx", "400", "401", "403", "404", "409", "429", "5xx"]
+
+# Cycle counts and count overages (ADR 0057). Like the transfer and relocation operations
+# `scripts/contract-test.sh` documents, a SHAPE-valid request can be refused by a domain rule the
+# schema cannot say: `lines` that do not add up to `countedQuantity` (422 count-lines-mismatch),
+# a surplus beyond 32 bits (422 count-quantity-too-large), an approval that supplies no SKU for an
+# overage that named none (422 overage-sku-required). Each 422 is documented on the operation and
+# pinned by count_overage_handler_test.go and features/count_overage.feature. The cursor and
+# binId of the list follow the paged-collection note above.
+[[operations]]
+include-operation-id = "runCycleCount"
+checks.positive_data_acceptance.expected-statuses = ["2xx", "401", "403", "404", "409", "422", "429", "5xx"]
+
+[[operations]]
+include-operation-id = "decideCountOverage"
+checks.positive_data_acceptance.expected-statuses = ["2xx", "401", "403", "404", "409", "422", "429", "5xx"]
+
+[[operations]]
+include-operation-id = "listCountOverages"
+checks.positive_data_acceptance.expected-statuses = ["2xx", "400", "401", "403", "404", "409", "429", "5xx"]

@@ -1,0 +1,1 @@
+{"parameters":[{"name":"id","in":"path","required":true,"description":"The count overage's id (`co-<uuid>`).","schema":{"type":"string","example":"co-7d2f4a90-3b1c-4e58-9a06-1f8c5d3e2b47"}}]}

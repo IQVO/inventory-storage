@@ -88,6 +88,11 @@ func (uc *StowTote) stow(ctx context.Context, lpn string, binID shared.BinId) (*
 // movable refuses a tote holding reserved stock or a held or unlocated unit
 // and applies the placement rules of every SKU at the destination.
 func (uc *StowTote) movable(ctx context.Context, units []*stock.StockUnit, to shared.BinId) error {
+	// The bin's out-of-service state (ADR 0060) refuses the placement itself,
+	// so an empty tote is refused as a full one is.
+	if err := uc.Placement.inService(ctx, to); err != nil {
+		return err
+	}
 	for _, u := range units {
 		if u.Reserved().Int() > 0 {
 			return container.ErrToteReserved

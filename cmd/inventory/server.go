@@ -16,6 +16,7 @@ func buildServer(
 	locationLookup ports.LocationClassificationLookup,
 	handlingUnits ports.BinHandlingUnitLookup,
 	locationTypes ports.BinLocationTypeLookup,
+	services ports.BinServiceLookup,
 	reservationMetrics ports.ReservationMetrics,
 	readiness *inboundhttp.Readiness,
 ) *inboundhttp.Server {
@@ -25,20 +26,20 @@ func buildServer(
 	reserve := &usecases.ReserveStock{Stock: stockRepo, Reservations: reservationRepo, Events: publisher, Clock: clock, Metrics: reservationMetrics, UnitOfWork: uow, Levels: levels, Forward: postgres.NewForwardFaceRepo(a.pool), Guard: a.demandGuard}
 	// placement applies the hazmat, temperature and segregation rules of a
 	// plain stow to container stows and case breaks.
-	placement := &usecases.StowStock{Stock: stockRepo, Classifications: classificationRepo, LocationLookup: locationLookup}
+	placement := &usecases.StowStock{Stock: stockRepo, Classifications: classificationRepo, LocationLookup: locationLookup, Services: services}
 	return &inboundhttp.Server{
 		ReceiveStock: a.receiveStock(clock),
 		StowStock: &usecases.StowStock{
 			Stock: stockRepo, Locations: locationRepo, Events: publisher, Clock: clock,
 			Classifications: classificationRepo, LocationLookup: locationLookup, UnitOfWork: uow, Levels: levels,
-			LocationTypes: locationTypes, Staged: a.stagedDraw(),
+			LocationTypes: locationTypes, Services: services, Staged: a.stagedDraw(),
 		},
 		ReserveStock:               reserve,
 		RevokeReservation:          &usecases.RevokeReservation{Stock: stockRepo, Reservations: reservationRepo, Events: publisher, Clock: clock, Metrics: reservationMetrics, UnitOfWork: uow, Levels: levels},
 		ConfirmPick:                &usecases.ConfirmPick{Stock: stockRepo, Locations: locationRepo, Reservations: reservationRepo, Events: publisher, Clock: clock, UnitOfWork: uow, Levels: levels, Containers: a.containers},
 		GetUsable:                  &usecases.GetUsable{Stock: stockRepo},
 		GetReservationsByDemandRef: &usecases.GetReservationsByDemandRef{Stock: stockRepo, Reservations: reservationRepo, Events: publisher, Clock: clock, UnitOfWork: uow, Levels: levels},
-		RunCycleCount:              &usecases.RunCycleCount{Stock: stockRepo, Events: publisher, Clock: clock, UnitOfWork: uow, Levels: levels, Containers: a.containers},
+		RunCycleCount:              &usecases.RunCycleCount{Stock: stockRepo, Events: publisher, Clock: clock, UnitOfWork: uow, Levels: levels, Containers: a.containers, Overages: a.overages},
 		StowContainer: &usecases.StowContainer{
 			Containers: a.containers, Stock: stockRepo, Locations: locationRepo, HandlingUnits: handlingUnits,
 			Events: publisher, Clock: clock, Placement: placement, UnitOfWork: uow, Levels: levels, Staged: a.stagedDraw(),
@@ -78,13 +79,22 @@ func buildServer(
 			Levels:     levels,
 			// LocationTypes keeps loose stock out of an AutomatedStorage bin.
 			LocationTypes: locationTypes,
+			// Services refuses an out-of-service bin (ADR 0060).
+			Services: services,
 		},
-		RelocateStock: newRelocateStock(a, clock, locationTypes),
+		RelocateStock: restRelocateStock(a, clock, locationTypes, services),
 		GetRelocation: &usecases.GetRelocation{Relocations: a.relocations},
 		// Held stock (ADR 0052): the list read and the disposition decision.
 		ListHeldStock:         &usecases.ListHeldStock{Held: a.held, Clock: clock},
 		DecideHeldDisposition: a.decideHeldDisposition(clock),
-		Classifications:       classificationRepo,
+		// Count overages (ADR 0057): the list read and the decision, which
+		// books an approved surplus under the same placement rules as a stow.
+		ListCountOverages: &usecases.ListCountOverages{Overages: a.overages},
+		ReconcileCountOverage: &usecases.ReconcileCountOverage{
+			Overages: a.overages, Stock: stockRepo, Locations: locationRepo, Events: publisher, Clock: clock, UnitOfWork: uow, Levels: levels,
+			Placement: &usecases.StowStock{Stock: stockRepo, Classifications: classificationRepo, LocationLookup: locationLookup, LocationTypes: locationTypes},
+		},
+		Classifications: classificationRepo,
 		// IdempotencyPool wires RequireIdempotencyKey onto every POST
 		// route (see inboundhttp.NewRouter). nil (in-memory/no-DATABASE_URL
 		// configuration) leaves those routes unprotected, mirroring
@@ -107,4 +117,14 @@ func newRelocateStock(a adapterSet, clock ports.Clock, locationTypes ports.BinLo
 		Events: a.publisher, Clock: clock, UnitOfWork: a.uow, Levels: a.levelEmitter(clock),
 		LocationTypes: locationTypes,
 	}
+}
+
+// restRelocateStock is POST /relocations' RelocateStock: the shared one plus
+// the out-of-service refusal of the destination (ADR 0060). The TaskCompleted
+// branches keep newRelocateStock without it, because they book a move the
+// floor already made.
+func restRelocateStock(a adapterSet, clock ports.Clock, locationTypes ports.BinLocationTypeLookup, services ports.BinServiceLookup) *usecases.RelocateStock {
+	rs := newRelocateStock(a, clock, locationTypes)
+	rs.Services = services
+	return rs
 }

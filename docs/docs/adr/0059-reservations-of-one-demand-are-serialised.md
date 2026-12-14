@@ -97,14 +97,15 @@ ledger, and the locks each takes, in order:
 | `GetReservationsByDemandRef` (`get_reservations_by_demand_ref.go:44`, `:57`) | each timed-out reservation expired in a transaction of its own (`expireAllIfDue`), stock rows ascending -> reservation row |
 | `ReleaseTransferAllocation` (`release_transfer_allocation.go:230`) | one reservation: stock unit rows ascending -> reservation row -> ledger -> outbox |
 | `AllocateTransferStock` (`allocate_transfer_stock.go:196`) | stock unit rows ascending unit id -> reservation row -> transfer ledger -> outbox |
-| `RelocateStock` (and the relocation and replenishment task handlers that call it) (`relocate_stock.go:147`) | bins in id order -> stock unit rows ascending unit id -> relocation row -> level rows -> outbox |
-| `StowTote` (`stow_tote.go:138`, `:145`, `:82`) | bins in id order -> stock unit rows ascending unit id -> tote row -> level rows -> outbox |
+| `RelocateStock` (and the relocation and replenishment task handlers that call it) (`relocate_stock.go:151`) | bins in id order -> stock unit rows ascending unit id -> relocation row -> level rows -> outbox |
+| `StowTote` (`stow_tote.go:147`, `:150`, `:82`) | bins in id order -> stock unit rows ascending unit id -> tote row -> level rows -> outbox |
 | `FillTote` (`fill_tote.go:98`, `:108`, `:111`) | bin row -> one stock unit row -> tote row -> level rows -> outbox |
-| `RunCycleCount` shortfall (`run_cycle_count.go:139`) | stock unit rows ascending unit id (the units are chosen in count order, written in id order) -> level rows -> outbox |
+| `RunCycleCount` shortfall (`run_cycle_count.go:171`, `:175`) | stock unit rows ascending unit id (the units are chosen in count order, written in id order) -> level rows -> outbox |
+| `ReconcileCountOverage` approve (ADR 0057) (`reconcile_count_overage.go:121`, `:124`, `:127`) | bin row -> one new stock unit row -> overage row -> level rows -> outbox |
 | `BreakCase` (`break_case.go:223`, `:229`, `:235`) | bins in id order -> the case's unit row, then an INSERT of a new loose unit (a row no other transaction holds) -> container row -> level rows -> outbox |
 | `StowContainer` first stow and restow (`stow_container.go:150`-`:156`, `:189`-`:195`) | bin rows (two in id order on a restow) -> one stock unit row -> container row -> level rows -> outbox |
-| `StowTransferStock` (`stow_transfer_stock.go:245`, each leg at `:275`, `:278`) | staged row (ADR 0058) -> per leg, in ascending bin id: bin row -> an INSERT of a new stock unit -> level rows -> outbox |
-| `StowStock` (`stow_stock.go:104`, `:107`) | (staged row, ADR 0058, when it draws on it) -> bin row -> one stock unit row -> level rows -> outbox |
+| `StowTransferStock` (`stow_transfer_stock.go:251`, each leg at `:281`, `:284`) | staged row (ADR 0058) -> per leg, in ascending bin id: bin row -> an INSERT of a new stock unit -> level rows -> outbox |
+| `StowStock` (`stow_stock.go:107`, `:110`) | (staged row, ADR 0058, when it draws on it) -> bin row -> one stock unit row -> level rows -> outbox |
 | receipt, receiving hold, disposition (ADR 0058) | staged row / held unit row -> outbox; no existing stock unit row |
 | bin level resync (ADR 0056) | level rows only |
 
