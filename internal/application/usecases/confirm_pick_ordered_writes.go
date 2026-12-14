@@ -2,28 +2,43 @@ package usecases
 
 import (
 	"context"
+	"errors"
+	"reflect"
 	"sort"
 
 	"github.com/claudioed/inventory-storage/internal/application/ports"
+	"github.com/claudioed/inventory-storage/internal/domain/container"
 	"github.com/claudioed/inventory-storage/internal/domain/location"
 	"github.com/claudioed/inventory-storage/internal/domain/reservation"
 	"github.com/claudioed/inventory-storage/internal/domain/shared"
 )
 
-// pickWrites holds back the bin, stock unit and reservation saves of one
-// pick confirmation scope (one ConfirmPick, or a whole ConfirmPicksForOrder
-// batch) and writes them at the end in the ADR 0059 order: bin rows in
-// ascending id, then stock unit rows in ascending id, then reservation rows
-// in ascending id. A unit (or bin) two reservations of the batch share is
-// written once, with both changes; reads of the scope see the held-back
-// copies. Event publishes are not held back: they only insert outbox rows.
+// ErrPickScopeRepoMismatch reports a pick scope asked to write through a
+// different repo than the one it already holds back writes for: the batch
+// and the confirm-pick it calls must be wired with the same repos, or the
+// held-back rows would go to whichever asked first.
+var ErrPickScopeRepoMismatch = errors.New("usecases: pick scope wired with two different repos")
+
+// pickWrites holds back the bin, stock unit, reservation and container saves
+// of one pick confirmation scope (one ConfirmPick, or a whole
+// ConfirmPicksForOrder batch) and writes them at the end in the ADR 0059
+// order: bin rows, then stock unit rows, then reservation rows, then
+// container rows, each in ascending id. A row two reservations of the batch
+// share is written once, with both changes; reads of the scope see the
+// held-back copies. Event publishes are not held back: they only insert
+// outbox rows.
 type pickWrites struct {
 	stock        *orderedStock
 	bins         *orderedBins
 	reservations *orderedReservations
+	containers   *orderedContainers
 }
 
 type pickWritesKey struct{}
+
+// Each xOver returns the scope's buffer over repo. repo must be the repo
+// the buffer was opened over (or the buffer itself, for a use case already
+// writing through the scope); any other repo is ErrPickScopeRepoMismatch.
 
 // pickWritesFrom returns the pick scope ctx is in, if any.
 func pickWritesFrom(ctx context.Context) (*pickWrites, bool) {
@@ -41,28 +56,60 @@ func enterPickWrites(ctx context.Context) (context.Context, *pickWrites, bool) {
 	return context.WithValue(ctx, pickWritesKey{}, w), w, true
 }
 
-func (w *pickWrites) stockOver(repo ports.StockRepo) ports.StockRepo {
+// sameRepo reports whether a and b are the same repo value. Values of a
+// type that cannot be compared are taken as the same.
+func sameRepo(a, b any) bool {
+	if reflect.TypeOf(a) != reflect.TypeOf(b) {
+		return false
+	}
+	if a == nil || !reflect.TypeOf(a).Comparable() {
+		return true
+	}
+	return a == b
+}
+
+func (w *pickWrites) stockOver(repo ports.StockRepo) (ports.StockRepo, error) {
 	if w.stock == nil {
 		w.stock = newOrderedStock(repo)
+	} else if !sameRepo(w.stock.StockRepo, repo) && !sameRepo(ports.StockRepo(w.stock), repo) {
+		return nil, ErrPickScopeRepoMismatch
 	}
-	return w.stock
+	return w.stock, nil
 }
 
-func (w *pickWrites) binsOver(repo ports.LocationRepo) ports.LocationRepo {
+func (w *pickWrites) binsOver(repo ports.LocationRepo) (ports.LocationRepo, error) {
 	if w.bins == nil {
 		w.bins = &orderedBins{LocationRepo: repo, pending: make(map[shared.BinId]*location.Bin)}
+	} else if !sameRepo(w.bins.LocationRepo, repo) && !sameRepo(ports.LocationRepo(w.bins), repo) {
+		return nil, ErrPickScopeRepoMismatch
 	}
-	return w.bins
+	return w.bins, nil
 }
 
-func (w *pickWrites) reservationsOver(repo ports.ReservationRepo) ports.ReservationRepo {
+func (w *pickWrites) reservationsOver(repo ports.ReservationRepo) (ports.ReservationRepo, error) {
 	if w.reservations == nil {
 		w.reservations = &orderedReservations{ReservationRepo: repo}
+	} else if !sameRepo(w.reservations.ReservationRepo, repo) && !sameRepo(ports.ReservationRepo(w.reservations), repo) {
+		return nil, ErrPickScopeRepoMismatch
 	}
-	return w.reservations
+	return w.reservations, nil
 }
 
-// flush writes the held-back rows: bins, stock units, reservations.
+// containersOver keeps a nil repo nil (containers not wired).
+func (w *pickWrites) containersOver(repo ports.ContainerRepo) (ports.ContainerRepo, error) {
+	if repo == nil {
+		return nil, nil
+	}
+	if w.containers == nil {
+		w.containers = &orderedContainers{ContainerRepo: repo, pending: make(map[string]*container.Container)}
+	} else if !sameRepo(w.containers.ContainerRepo, repo) && !sameRepo(ports.ContainerRepo(w.containers), repo) {
+		return nil, ErrPickScopeRepoMismatch
+	}
+	return w.containers, nil
+}
+
+// flush writes the held-back rows: bins, stock units, reservations,
+// containers.
 func (w *pickWrites) flush(ctx context.Context) error {
 	if w.bins != nil {
 		if err := w.bins.flush(ctx); err != nil {
@@ -75,7 +122,12 @@ func (w *pickWrites) flush(ctx context.Context) error {
 		}
 	}
 	if w.reservations != nil {
-		return w.reservations.flush(ctx)
+		if err := w.reservations.flush(ctx); err != nil {
+			return err
+		}
+	}
+	if w.containers != nil {
+		return w.containers.flush(ctx)
 	}
 	return nil
 }
@@ -112,6 +164,51 @@ func (b *orderedBins) flush(ctx context.Context) error {
 	return nil
 }
 
+// orderedContainers holds back container saves and writes them in
+// ascending LPN, after the reservations: the order StowContainer's restow
+// and BreakCase use (bins, stock, then the container).
+type orderedContainers struct {
+	ports.ContainerRepo
+	pending map[string]*container.Container
+}
+
+func (c *orderedContainers) Save(_ context.Context, ct *container.Container) error {
+	c.pending[ct.LPN()] = ct
+	return nil
+}
+
+func (c *orderedContainers) FindByLPN(ctx context.Context, lpn string) (*container.Container, error) {
+	if ct, ok := c.pending[lpn]; ok {
+		return ct, nil
+	}
+	return c.ContainerRepo.FindByLPN(ctx, lpn)
+}
+
+func (c *orderedContainers) FindByStockUnitID(ctx context.Context, stockUnitID string) (*container.Container, error) {
+	ct, err := c.ContainerRepo.FindByStockUnitID(ctx, stockUnitID)
+	if ct == nil || err != nil {
+		return ct, err
+	}
+	if held, ok := c.pending[ct.LPN()]; ok {
+		return held, nil
+	}
+	return ct, nil
+}
+
+func (c *orderedContainers) flush(ctx context.Context) error {
+	lpns := make([]string, 0, len(c.pending))
+	for lpn := range c.pending {
+		lpns = append(lpns, lpn)
+	}
+	sort.Strings(lpns)
+	for _, lpn := range lpns {
+		if err := c.ContainerRepo.Save(ctx, c.pending[lpn]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // FindByID returns a held-back reservation before the repo's copy.
 func (r *orderedReservations) FindByID(ctx context.Context, id string) (*reservation.Reservation, error) {
 	for i := len(r.pending) - 1; i >= 0; i-- {
@@ -123,10 +220,20 @@ func (r *orderedReservations) FindByID(ctx context.Context, id string) (*reserva
 }
 
 // over is uc writing through the pick scope w.
-func (uc *ConfirmPick) over(w *pickWrites) *ConfirmPick {
+func (uc *ConfirmPick) over(w *pickWrites) (*ConfirmPick, error) {
 	s := *uc
-	s.Stock = w.stockOver(uc.Stock)
-	s.Locations = w.binsOver(uc.Locations)
-	s.Reservations = w.reservationsOver(uc.Reservations)
-	return &s
+	var err error
+	if s.Stock, err = w.stockOver(uc.Stock); err != nil {
+		return nil, err
+	}
+	if s.Locations, err = w.binsOver(uc.Locations); err != nil {
+		return nil, err
+	}
+	if s.Reservations, err = w.reservationsOver(uc.Reservations); err != nil {
+		return nil, err
+	}
+	if s.Containers, err = w.containersOver(uc.Containers); err != nil {
+		return nil, err
+	}
+	return &s, nil
 }

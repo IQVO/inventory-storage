@@ -131,7 +131,11 @@ type scopeWrites struct {
 }
 
 // expiryDone records the writes of the lazy expiry, before any draw. It is
-// nil-safe: a ReserveStock outside a scope records nothing.
+// nil-safe: a ReserveStock outside a scope records nothing. The copy is
+// defensive: every ErrInsufficientUsable the allocation returns today is
+// decided before any unit is changed, so the units are still as the expiry
+// left them; the copy keeps a refusal decided after a draw from writing the
+// draw (pinned by TestReserveScope_RefusalAfterTheDraw_WritesOnlyTheExpiry).
 func (w *scopeWrites) expiryDone() {
 	if w == nil {
 		return

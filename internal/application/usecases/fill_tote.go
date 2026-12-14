@@ -92,10 +92,13 @@ func (uc *FillTote) fill(ctx context.Context, cmd FillToteCommand) (*stock.Stock
 	if err != nil {
 		return nil, 0, err
 	}
-	if err := uc.save(ctx, t, unit, bin.ID()); err != nil {
+	// ADR 0059 lock order: the bin row before the tote row, as StowTote
+	// writes them (bins, units, tote), so a fill and a stow of one tote
+	// never wait on each other in a cycle.
+	if err := uc.Locations.Save(ctx, bin); err != nil {
 		return nil, 0, err
 	}
-	if err := uc.Locations.Save(ctx, bin); err != nil {
+	if err := uc.save(ctx, t, unit, bin.ID()); err != nil {
 		return nil, 0, err
 	}
 	return unit, overdraw, uc.announce(ctx, t, unit)
