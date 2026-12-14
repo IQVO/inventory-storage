@@ -85,6 +85,13 @@ location, and cycle counts read a bin as it is.
   is merged (a follow-up there).
 - The out-of-service state lives in memory and is rebuilt by the boot replay,
   like every other fact of the cache.
+- A slot facility-layout stored `UnderMaintenance` before it recorded periods
+  never had a `LocationSlotTakenOutOfService` published, and
+  `LocationSlotRegistered` carries no status. This service therefore treats
+  such a slot as in service and takes stock into it until facility-layout
+  returns it (that return, without `outOfServiceSince`, is then a no-op here).
+  Closing the gap belongs to facility-layout: publish a taken fact for each
+  legacy `UnderMaintenance` slot.
 
 ## Rejected alternatives
 
