@@ -49,6 +49,13 @@ type Deps struct {
 	// same use case as GET /held-stock. The tool is always advertised; nil
 	// makes it answer a clean "not configured" tool error.
 	ListHeldStock *usecases.ListHeldStock
+	// ListCountOverages and ReconcileCountOverage back the list_count_overages
+	// read and the reconcile_count_overage write (ADR 0057): the same use
+	// cases as GET /count-overages and POST /count-overages/{id}/decisions.
+	// The tools are always advertised; nil makes them answer a clean "not
+	// configured" tool error.
+	ListCountOverages     *usecases.ListCountOverages
+	ReconcileCountOverage *usecases.ReconcileCountOverage
 }
 
 // --- check_availability -------------------------------------------------------
@@ -144,6 +151,8 @@ func (d Deps) registerTools(server *mcp.Server) {
 	d.registerRelocationTool(server)
 	// Read-only held-stock list (ADR 0052). No write tool: dispositions are REST.
 	d.registerHeldStockTool(server)
+	// Count overages (ADR 0057): a read list and an L3 decision.
+	d.registerCountOverageTools(server)
 
 	// Read-only container lookup (ADR 0045).
 	d.registerContainerTool(server)

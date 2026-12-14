@@ -16,6 +16,9 @@ import (
 
 // statusFor maps a typed domain/application error to an HTTP status code.
 func statusFor(err error) int {
+	if status, ok := countOverageStatus(err); ok {
+		return status
+	}
 	switch {
 	case errors.Is(err, usecases.ErrStockUnitNotFound),
 		errors.Is(err, usecases.ErrBinNotFound),
@@ -55,7 +58,6 @@ func statusFor(err error) int {
 		return http.StatusUnprocessableEntity
 
 	case errors.Is(err, location.ErrBinFull),
-		errors.Is(err, stock.ErrStagedQuantityOverflow),
 		errors.Is(err, location.ErrCapacityBelowOccupancy),
 		errors.Is(err, location.ErrReleaseExceedsOccupancy),
 		errors.Is(err, usecases.ErrInsufficientUsable),
@@ -96,6 +98,28 @@ func statusFor(err error) int {
 	}
 }
 
+// countOverageStatus maps the count-overage and count-line errors (ADR 0057), and
+// the staged-ledger overflow (ADR 0058), which shares its 409 group.
+func countOverageStatus(err error) (int, bool) {
+	switch {
+	case errors.Is(err, usecases.ErrCountOverageNotFound):
+		return http.StatusNotFound, true
+	case errors.Is(err, stock.ErrInvalidOverageDecision),
+		errors.Is(err, stock.ErrOverageSKURequired),
+		errors.Is(err, stock.ErrOverageSKUMismatch),
+		errors.Is(err, stock.ErrOverageNoteTooLong),
+		errors.Is(err, usecases.ErrCountLinesMismatch),
+		errors.Is(err, usecases.ErrDuplicateCountLine),
+		errors.Is(err, usecases.ErrCountQuantityTooLarge):
+		return http.StatusUnprocessableEntity, true
+	case errors.Is(err, stock.ErrCountOverageClosed),
+		errors.Is(err, stock.ErrStagedQuantityOverflow),
+		errors.Is(err, usecases.ErrBinSiteUnknown):
+		return http.StatusConflict, true
+	}
+	return 0, false
+}
+
 // problemBaseURI is the namespace for this service's RFC 7807 "type" URIs.
 // It does not need to resolve to a real page — it's an identifier, unique
 // per distinct error category in this service.
@@ -118,14 +142,36 @@ type problemInfo struct {
 // (type, title) pair. It is a slice, not a map, because order matters:
 // problemFor matches the FIRST entry whose target equals (or wraps) the
 // error, exactly as the switch it replaced evaluated errors.Is top-to-bottom.
-func problemCatalog() []struct {
+func problemCatalog() []problemEntry {
+	return append(baseProblemCatalog(), countOverageProblems()...)
+}
+
+// problemEntry pins one sentinel to its problem type.
+type problemEntry struct {
 	err  error
 	info problemInfo
-} {
-	return []struct {
-		err  error
-		info problemInfo
-	}{
+}
+
+// countOverageProblems are the count-overage and count-line problem types
+// (ADR 0057). They match distinct sentinels, so their position after the
+// base entries changes no first-match.
+func countOverageProblems() []problemEntry {
+	return []problemEntry{
+		{usecases.ErrCountOverageNotFound, problemInfo{"count-overage-not-found", "Count overage not found", classFinal}},
+		{stock.ErrInvalidOverageDecision, problemInfo{"invalid-overage-decision", "Decision must be APPROVE or REJECT", classFinal}},
+		{stock.ErrOverageSKURequired, problemInfo{"overage-sku-required", "The count named no SKU for this overage: the approval must supply one", classFinal}},
+		{stock.ErrOverageSKUMismatch, problemInfo{"overage-sku-mismatch", "The approval SKU differs from the SKU the count recorded", classFinal}},
+		{stock.ErrOverageNoteTooLong, problemInfo{"overage-note-too-long", "The decision note is too long", classFinal}},
+		{usecases.ErrCountLinesMismatch, problemInfo{"count-lines-mismatch", "Count lines must add up to the counted quantity", classFinal}},
+		{usecases.ErrDuplicateCountLine, problemInfo{"duplicate-count-line", "Count lines must not repeat a SKU and owner", classFinal}},
+		{usecases.ErrCountQuantityTooLarge, problemInfo{"count-quantity-too-large", "The surplus found is larger than the ledger can book", classFinal}},
+		{stock.ErrCountOverageClosed, problemInfo{"count-overage-closed", "Count overage already has a final decision", classRetryable}},
+		{usecases.ErrBinSiteUnknown, problemInfo{"bin-site-unknown", "The bin has no known site to book stock into", classRetryable}},
+	}
+}
+
+func baseProblemCatalog() []problemEntry {
+	return []problemEntry{
 		{usecases.ErrStockUnitNotFound, problemInfo{"stock-unit-not-found", "Stock unit not found", classRetryable}},
 		{usecases.ErrBinNotFound, problemInfo{"bin-not-found", "Bin not found", classRetryable}},
 		{usecases.ErrReservationNotFound, problemInfo{"reservation-not-found", "Reservation not found", classFinal}},

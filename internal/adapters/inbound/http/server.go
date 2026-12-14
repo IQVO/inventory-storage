@@ -49,6 +49,11 @@ type Server struct {
 	// RequireIdempotencyKey.
 	ListHeldStock         *usecases.ListHeldStock
 	DecideHeldDisposition *usecases.DecideHeldDisposition
+	// ListCountOverages and ReconcileCountOverage back the count-overage
+	// endpoints (ADR 0057): the list read, and the decision POST behind
+	// RequireIdempotencyKey.
+	ListCountOverages     *usecases.ListCountOverages
+	ReconcileCountOverage *usecases.ReconcileCountOverage
 	// StowContainer, BreakCase, GetContainer and ListBinContainers back the
 	// container endpoints (ADR 0045); ReserveFullCases serves POST
 	// /reservations when the body asks for whole cases.
@@ -223,13 +228,25 @@ func NewRouter(s *Server, logger *slog.Logger, serviceName string, opts ...Route
 	post.Post("/totes/{lpn:[A-Za-z0-9._-]+}/stowages", s.handleStowTote)
 	r.Get("/bins/{binId}/totes", s.handleListBinTotes)
 
+	s.mountDecisionRoutes(r, post)
+
+	return r
+}
+
+// mountDecisionRoutes registers the routes that settle a waiting aggregate:
+// held stock (ADR 0052) and cycle-count overages (ADR 0057).
+func (s *Server) mountDecisionRoutes(r, post chi.Router) {
 	// Held stock and disposition (ADR 0052): the Damaged units of an inbound
 	// receipt wait here, never usable, until a disposition settles them.
 	r.Get("/held-stock", s.handleListHeldStock)
 	r.Get("/held-stock/{id}", s.handleGetHeldUnit)
 	post.Post("/held-stock/{id}/dispositions", s.handlePostDisposition)
 
-	return r
+	// Cycle-count overages (ADR 0057): the surplus a count found waits here,
+	// never stock, until a decision books or rejects it.
+	r.Get("/count-overages", s.handleListCountOverages)
+	r.Get("/count-overages/{id}", s.handleGetCountOverage)
+	post.Post("/count-overages/{id}/decisions", s.handlePostCountOverageDecision)
 }
 
 // keyed returns the router that POST routes register on: r itself behind

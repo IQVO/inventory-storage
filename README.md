@@ -207,7 +207,10 @@ helm upgrade --install inventory-storage charts/inventory-storage \
 | GET    | `/inventory/{sku}/usable` | GetUsable |
 | PUT    | `/bins/{binId}` | RegisterBin — idempotent: 201 created / 200 unchanged or resized / 409 below occupancy (ADR-0025) |
 | GET    | `/bins/{binId}` | GetBin — capacity, occupied, available |
-| POST   | `/bins/{binId}/cycle-counts` | RunCycleCount — requires `Idempotency-Key` |
+| POST   | `/bins/{binId}/cycle-counts` | RunCycleCount — requires `Idempotency-Key`; optional per-SKU `lines`; an overage is recorded as an OPEN count overage (ADR-0057) |
+| GET    | `/count-overages` | ListCountOverages — keyset-paged `{items,nextCursor}`, filters `state`, `binId` (ADR-0057) |
+| GET    | `/count-overages/{id}` | Read one count overage (OPEN or decided) |
+| POST   | `/count-overages/{id}/decisions` | ReconcileCountOverage — APPROVE books a loose stock unit, REJECT books nothing; 409 `count-overage-closed` when decided; requires `Idempotency-Key` (ADR-0057) |
 | GET    | `/bins/{binId}/containers` | ListBinContainers — keyset-paged `{items,nextCursor}` in LPN order (`limit`, `cursor`) |
 | PUT    | `/totes/{lpn}` | RegisterTote — register a tote by its label (ADR-0054): 201 created / 200 already registered / 409 `license-plate-taken` |
 | GET    | `/totes/{lpn}` | GetTote — read a tote and its contents |

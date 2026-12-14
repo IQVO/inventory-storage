@@ -36,6 +36,7 @@ import (
 
 	inbounda2a "github.com/claudioed/inventory-storage/internal/adapters/inbound/a2a"
 	"github.com/claudioed/inventory-storage/internal/adapters/outbound/bootretry"
+	"github.com/claudioed/inventory-storage/internal/adapters/outbound/facilitylayout"
 	kafkaadapter "github.com/claudioed/inventory-storage/internal/adapters/outbound/kafka"
 	"github.com/claudioed/inventory-storage/internal/adapters/outbound/postgres"
 	"github.com/claudioed/inventory-storage/internal/adapters/outbound/system"
@@ -198,7 +199,12 @@ type adapters struct {
 	// raises (ADR 0040): site resolution and the per-(bin, sku) version.
 	locations ports.LocationRepo
 	binLevels ports.BinLevelLedger
-	publisher ports.EventPublisher
+	// overages and classifications back the count-overage tools (ADR 0057):
+	// the overage aggregate, and the local copy of the SKU classifications
+	// the approval's segregation check reads.
+	overages        ports.CountOverageRepo
+	classifications ports.ProductClassificationRepo
+	publisher       ports.EventPublisher
 	// uow brackets every write use case's Save + Publish in one Postgres
 	// transaction (ADR-0017).
 	uow   ports.UnitOfWork
@@ -214,6 +220,19 @@ func (a adapters) levelEmitter(clock ports.Clock) *usecases.BinLevelEmitter {
 	return &usecases.BinLevelEmitter{Ledger: a.binLevels, Locations: a.locations, Events: a.publisher, Clock: clock}
 }
 
+// reconcileCountOverage builds the decision use case over the adapter set. This
+// process has no facility-layout feed, so its placement lookup is
+// facilitylayout.UnavailableLookup: an approval of a Hazmat or
+// temperature-sensitive SKU fails closed here (it is decided over REST, ADR
+// 0057), while the local DOT segregation check still runs.
+func (a adapters) reconcileCountOverage(clock ports.Clock) *usecases.ReconcileCountOverage {
+	return &usecases.ReconcileCountOverage{
+		Overages: a.overages, Stock: a.stock, Locations: a.locations, Events: a.publisher, Clock: clock,
+		UnitOfWork: a.uow, Levels: a.levelEmitter(clock),
+		Placement: &usecases.StowStock{Stock: a.stock, Classifications: a.classifications, LocationLookup: facilitylayout.UnavailableLookup{}},
+	}
+}
+
 // buildDeps wires the A2A skills' use cases over ad. RevokeReservation gets
 // the SAME collaborators cmd/inventory gives it — publisher, UnitOfWork and
 // reservation metrics — so an A2A-initiated revocation is as observable and
@@ -225,6 +244,8 @@ func buildDeps(ad adapters, clock ports.Clock, metrics ports.ReservationMetrics)
 			Stock: ad.stock, Reservations: ad.reservations, Events: ad.publisher,
 			Clock: clock, Metrics: metrics, UnitOfWork: ad.uow, Levels: ad.levelEmitter(clock),
 		},
+		ListCountOverages:     &usecases.ListCountOverages{Overages: ad.overages},
+		ReconcileCountOverage: ad.reconcileCountOverage(clock),
 	}
 }
 
@@ -282,6 +303,7 @@ func buildAdapters(ctx context.Context, databaseURL, migrationsDatabaseURL, migr
 	return adapters{
 		stock: stockRepo, reservations: reservationRepo,
 		locations: postgres.NewLocationRepo(pool), binLevels: postgres.NewBinLevelLedger(pool),
+		overages: postgres.NewCountOverageRepo(pool), classifications: postgres.NewProductClassificationRepo(pool),
 		publisher: publisher,
 		uow:       postgres.NewUnitOfWork(pool),
 		close:     pool.Close,

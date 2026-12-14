@@ -101,7 +101,7 @@ func encodeHeldEvent(event shared.DomainEvent) (data any, key, entity string, er
 	}
 	data, id := heldEventData(event)
 	if data == nil {
-		return nil, "", "", nil
+		return encodeCountOverageEvent(event)
 	}
 	return data, id, stockEntity, nil
 }
