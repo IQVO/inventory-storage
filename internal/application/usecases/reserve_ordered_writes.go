@@ -62,13 +62,28 @@ func (s *orderedStock) overlay(units []*stock.StockUnit, err error) ([]*stock.St
 
 // flush writes the held-back units in ascending id.
 func (s *orderedStock) flush(ctx context.Context) error {
-	ids := make([]string, 0, len(s.pending))
-	for id := range s.pending {
+	return saveUnitsInIDOrder(ctx, s.StockRepo, s.pending)
+}
+
+// snapshot is a copy of every held-back unit as it is now: later in-place
+// changes (the draw) do not reach it.
+func (s *orderedStock) snapshot() map[string]*stock.StockUnit {
+	out := make(map[string]*stock.StockUnit, len(s.pending))
+	for id, unit := range s.pending {
+		c := *unit
+		out[id] = &c
+	}
+	return out
+}
+
+func saveUnitsInIDOrder(ctx context.Context, repo ports.StockRepo, units map[string]*stock.StockUnit) error {
+	ids := make([]string, 0, len(units))
+	for id := range units {
 		ids = append(ids, id)
 	}
 	sort.Strings(ids)
 	for _, id := range ids {
-		if err := s.StockRepo.Save(ctx, s.pending[id]); err != nil {
+		if err := repo.Save(ctx, units[id]); err != nil {
 			return err
 		}
 	}
@@ -90,26 +105,64 @@ func (r *orderedReservations) Save(_ context.Context, res *reservation.Reservati
 }
 
 func (r *orderedReservations) flush(ctx context.Context) error {
-	sort.SliceStable(r.pending, func(i, j int) bool { return r.pending[i].ID() < r.pending[j].ID() })
-	for _, res := range r.pending {
-		if err := r.ReservationRepo.Save(ctx, res); err != nil {
+	return saveReservationsInIDOrder(ctx, r.ReservationRepo, r.pending)
+}
+
+func saveReservationsInIDOrder(ctx context.Context, repo ports.ReservationRepo, pending []*reservation.Reservation) error {
+	sorted := append([]*reservation.Reservation(nil), pending...)
+	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].ID() < sorted[j].ID() })
+	for _, res := range sorted {
+		if err := repo.Save(ctx, res); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// scoped is uc with its stock and reservation writes held back for one
-// reservation scope; flush writes them in the ADR 0059 order.
-func (uc *ReserveStock) scoped() (*ReserveStock, func(ctx context.Context) error) {
-	s := *uc
-	units := newOrderedStock(uc.Stock)
-	reservations := &orderedReservations{ReservationRepo: uc.Reservations}
-	s.Stock, s.Reservations = units, reservations
-	return &s, func(ctx context.Context) error {
-		if err := units.flush(ctx); err != nil {
-			return err
-		}
-		return reservations.flush(ctx)
+// scopeWrites is the held-back writes of one reservation scope.
+type scopeWrites struct {
+	units        *orderedStock
+	reservations *orderedReservations
+	// expiryUnits and expiryReservations are the writes of the lazy expiry
+	// alone, copied when it ended (expired reports that it did).
+	expiryUnits        map[string]*stock.StockUnit
+	expiryReservations []*reservation.Reservation
+	expired            bool
+}
+
+// expiryDone records the writes of the lazy expiry, before any draw. It is
+// nil-safe: a ReserveStock outside a scope records nothing.
+func (w *scopeWrites) expiryDone() {
+	if w == nil {
+		return
 	}
+	w.expiryUnits = w.units.snapshot()
+	w.expiryReservations = append([]*reservation.Reservation(nil), w.reservations.pending...)
+	w.expired = true
+}
+
+// flushAll writes every held-back write: the decision succeeded.
+func (w *scopeWrites) flushAll(ctx context.Context) error {
+	if err := w.units.flush(ctx); err != nil {
+		return err
+	}
+	return w.reservations.flush(ctx)
+}
+
+// flushExpiry writes only the lazy expiry: the request was refused, and no
+// draw it may have started is written.
+func (w *scopeWrites) flushExpiry(ctx context.Context) error {
+	if err := saveUnitsInIDOrder(ctx, w.units.StockRepo, w.expiryUnits); err != nil {
+		return err
+	}
+	return saveReservationsInIDOrder(ctx, w.reservations.ReservationRepo, w.expiryReservations)
+}
+
+// scoped is uc with its stock and reservation writes held back for one
+// reservation scope.
+func (uc *ReserveStock) scoped() (*ReserveStock, *scopeWrites) {
+	s := *uc
+	w := &scopeWrites{units: newOrderedStock(uc.Stock), reservations: &orderedReservations{ReservationRepo: uc.Reservations}}
+	s.Stock, s.Reservations, s.scope = w.units, w.reservations, w
+	return &s, w
 }

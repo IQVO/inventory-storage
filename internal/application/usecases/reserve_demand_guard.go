@@ -2,6 +2,7 @@ package usecases
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/claudioed/inventory-storage/internal/domain/reservation"
@@ -42,10 +43,14 @@ func (uc *ReserveStock) lockDemand(ctx context.Context, demandRef string) (func(
 // row locks in one global order and cannot deadlock; a request that decided
 // on a row another request changed meanwhile gets ErrConcurrentModification.
 //
-// A refusal decided before any reservation write (e.g. insufficient usable
-// stock) still writes the lazy expiry the scope made; without an outer
-// request transaction it commits, as it did when expiry ran in a scope of
-// its own.
+// The outcome decides what is written:
+//   - the decision succeeded: everything (expiry, draw, new reservation);
+//   - a declared refusal (ErrInsufficientUsable, decided by the check that
+//     precedes the draw): only the lazy expiry, as copied when it ended, so
+//     no draw is ever written; without an outer request transaction it
+//     commits, as it did when expiry ran in a scope of its own;
+//   - any other error (including a half-done expiry or a failure after the
+//     draw): nothing, and the error rolls the scope back.
 func (uc *ReserveStock) underDemandLock(ctx context.Context, demandRef string, decide func(ctx context.Context, r *ReserveStock) (decision, error)) (*reservation.Reservation, error) {
 	var (
 		d       decision
@@ -59,13 +64,23 @@ func (uc *ReserveStock) underDemandLock(ctx context.Context, demandRef string, d
 			return err
 		}
 		release = unlock
-		r, flush := uc.scoped()
-		if d, refusal = decide(ctx, r); refusal == nil && d.fresh {
-			if err := r.commit(ctx, d.res, d.touched, d.now); err != nil {
-				return err
+		r, writes := uc.scoped()
+		var decideErr error
+		d, decideErr = decide(ctx, r)
+		switch {
+		case decideErr == nil:
+			if d.fresh {
+				if err := r.commit(ctx, d.res, d.touched, d.now); err != nil {
+					return err
+				}
 			}
+			return writes.flushAll(ctx)
+		case errors.Is(decideErr, ErrInsufficientUsable) && writes.expired:
+			refusal = decideErr
+			return writes.flushExpiry(ctx)
+		default:
+			return decideErr
 		}
-		return flush(ctx)
 	})
 	if err != nil {
 		return nil, err

@@ -43,6 +43,9 @@ type ReserveStock struct {
 	// scope that takes the demand lock first (ADR 0059). Optional: nil means
 	// not serialised.
 	Guard ports.DemandGuard
+
+	// scope is set on the copy a reservation scope runs on (scoped).
+	scope *scopeWrites
 }
 
 func (uc *ReserveStock) Execute(ctx context.Context, sku shared.SKU, qty shared.Quantity, demandRef string) (*reservation.Reservation, error) {
@@ -90,6 +93,7 @@ func (uc *ReserveStock) decide(ctx context.Context, req ReserveRequest) (decisio
 	if err != nil || res != nil {
 		return decision{res: res}, err
 	}
+	uc.scope.expiryDone()
 
 	units, err := uc.Stock.FindBySKU(ctx, req.SKU)
 	if err != nil {

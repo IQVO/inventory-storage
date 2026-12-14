@@ -55,6 +55,7 @@ func (uc *ReserveFullCases) decide(ctx context.Context, cmd ReserveFullCasesComm
 	if res, err := uc.replay(ctx, cmd); err != nil || res != nil {
 		return decision{res: res}, err
 	}
+	uc.Reserve.scope.expiryDone()
 	allocations, touched, err := uc.pickCases(ctx, cmd)
 	if err != nil {
 		return decision{}, err
