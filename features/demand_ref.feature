@@ -50,6 +50,15 @@ Feature: Demand reference read side
     And the Reservations list contains a Reservation with status "ACTIVE"
 
   @bdd
+  Scenario: Two identical reservation requests at the same moment hold the stock once
+    When two identical requests Reserve 4 units of SKU "SKU-D" for demand "ORDER-SAME-MOMENT" at the same moment
+    Then both requests got the same Reservation
+    And the Usable inventory for SKU "SKU-D" is 6
+    When I look up the Reservations for demand "ORDER-SAME-MOMENT"
+    Then the response status is 200
+    And the Reservations list contains 1 entry
+
+  @bdd
   Scenario: Every reservation ever created against a demandRef is returned
     Given a Reservation of 4 units of SKU "SKU-D" for demand "ORDER-42"
     When I Revoke the Reservation

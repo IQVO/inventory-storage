@@ -69,6 +69,8 @@ type world struct {
 	// applyClassification is the product-master consumer's use case, driven
 	// directly by the "product-master has classified" Given step.
 	applyClassification *usecases.ApplyProductClassification
+	// sameMoment holds the answers of simultaneous requests (ADR 0059).
+	sameMoment *sameMomentIDs
 
 	status  int
 	body    []byte
@@ -118,7 +120,7 @@ func (w *world) start() {
 		ReceiveStock: &usecases.ReceiveStock{Events: publisher, Clock: clock, Staged: w.staged},
 		StowStock: &usecases.StowStock{Stock: stockRepo, Locations: locationRepo, Events: publisher, Clock: clock,
 			Staged: &usecases.StagedDraw{Repo: w.staged}},
-		ReserveStock:               &usecases.ReserveStock{Stock: stockRepo, Reservations: reservationRepo, Events: publisher, Clock: clock},
+		ReserveStock:               &usecases.ReserveStock{Stock: copyingStock{stockRepo}, Reservations: reservationRepo, Events: publisher, Clock: clock, Guard: memory.NewDemandGuard()},
 		RevokeReservation:          &usecases.RevokeReservation{Stock: stockRepo, Reservations: reservationRepo, Events: publisher, Clock: clock},
 		ConfirmPick:                &usecases.ConfirmPick{Stock: stockRepo, Locations: locationRepo, Reservations: reservationRepo, Events: publisher, Clock: clock},
 		GetUsable:                  &usecases.GetUsable{Stock: stockRepo},
@@ -760,4 +762,5 @@ func InitializeScenario(sc *godog.ScenarioContext) {
 	w.registerToteSteps(sc)
 	w.registerToteFieldSteps(sc)
 	w.registerResyncSteps(sc)
+	w.registerDemandGuardSteps(sc)
 }
