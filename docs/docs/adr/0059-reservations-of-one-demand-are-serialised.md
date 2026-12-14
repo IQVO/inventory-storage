@@ -4,7 +4,7 @@ slug: /adr/0059
 title: "0059. Reservations of one demand are serialised by a transaction advisory lock"
 sidebar_label: "0059. One demand's reservations are serialised"
 sidebar_position: 59
-description: "ADR 0059: ReserveStock and ReserveFullCases run each request as one transaction scope whose first statement is a transaction-scoped advisory lock per demandRef (pg_advisory_xact_lock); the replay read, the lazy expiry, the allocation and the commit happen under it, and the scope writes its stock rows in ascending unit id, so two identical first attempts at the same moment hold the stock once and no two reservation requests deadlock. No migration, no event, no contract change."
+description: "ADR 0059: ReserveStock and ReserveFullCases run each request as one transaction scope whose first statement is a transaction-scoped advisory lock per demandRef (pg_advisory_xact_lock); the replay read, the lazy expiry, the allocation and the commit happen under it, and every multi-unit stock write is in ascending unit id, so two identical first attempts at the same moment hold the stock once and no two reservation requests deadlock. No migration, no event, no contract change."
 ---
 
 # 0059. Reservations of one demand are serialised by a transaction advisory lock
@@ -60,14 +60,19 @@ guard best effort.
    held-back units, so the draw still draws on what the expiry released. The
    bin level rows are advanced afterwards in (bin, sku, owner) order by the
    level emitter, as before.
-4. **A refusal keeps the expiry, without an Idempotency-Key.** A refusal
-   decided before any reservation write (e.g. insufficient usable stock) ends
-   the scope without a reservation, but its lazy expiry is written and, on a
-   request without an `Idempotency-Key`, commits, as it did when expiry ran in
-   a scope of its own. Under an `Idempotency-Key` the scope joins the request
-   transaction, and the middleware rolls that whole transaction back on a
-   retryable refusal (`insufficient-usable`, ADR 0053), the expiry included;
-   the next read of the demand expires the reservation again.
+4. **What the scope writes depends on how the decision ends.** The writes of
+   the lazy expiry are copied when the expiry ends, before any draw.
+   - Success: every held-back write (expiry, draw, the new reservation).
+   - A declared refusal, `ErrInsufficientUsable`, which the check before the
+     draw decides: only the copied expiry, so no draw is ever written. On a
+     request without an `Idempotency-Key` it commits, as it did when expiry ran
+     in a scope of its own. Under an `Idempotency-Key` the scope joins the
+     request transaction, and the middleware rolls that whole transaction back
+     on a retryable refusal (`insufficient-usable`, ADR 0053), the expiry
+     included; the next read of the demand expires the reservation again.
+   - Any other error (an expiry that fails midway, a failure after the draw
+     such as the id sequence): nothing is written and the error rolls the
+     scope back whole.
 5. **Distinct lines are untouched.** The lock serialises one demand's
    requests; two lines of one order both reserve, one after the other.
 6. **Nothing else changes.** No migration (data may already hold duplicates a
@@ -77,15 +82,24 @@ guard best effort.
 
 ### Lock order
 
-Every writer of reservations, stock rows or the staged ledger, and the locks
-it takes, in order:
+Every stock unit row a transaction of this service writes is written in
+ascending unit id. The writers of reservations, stock rows or the staged
+ledger, and the locks each takes, in order:
 
-| Writer | Locks, in order |
+| Writer (file:line of the ordered write) | Locks, in order |
 |---|---|
-| `ReserveStock` / `ReserveFullCases` (one scope; under an Idempotency-Key the key row comes first) | demand lock -> stock unit rows of the expiry AND the draw, in ascending unit id (optimistic version) -> reservation rows (expired ones and the new one, ascending id) -> bin level rows in (bin, sku, owner) order -> outbox |
-| `RevokeReservation`, `ConfirmPick`, lazy expiry from `GetReservationsByDemandRef` | stock unit rows of the reservation's allocations -> reservation row -> bin level rows in (bin, sku, owner) order -> outbox (no demand lock) |
-| stows that draw the staged ledger (ADR 0058) | staged row -> bin / new stock unit row -> bin level rows in (bin, sku, owner) order -> outbox (no demand lock) |
-| receipt, receiving hold (ADR 0058) | staged row -> outbox (no demand lock) |
+| `ReserveStock` / `ReserveFullCases` (`reserve_ordered_writes.go:79`; one scope; under an Idempotency-Key the key row comes first) | demand lock -> stock unit rows of the expiry AND the draw, ascending unit id (optimistic version) -> reservation rows (expired ones and the new one, ascending id) -> bin level rows in (bin, sku, owner) order -> outbox |
+| `RevokeReservation`, lazy expiry from `GetReservationsByDemandRef` (`reservation_expiry.go:44`) | stock unit rows of the allocations, ascending unit id -> reservation row -> bin level rows -> outbox (no demand lock) |
+| `ConfirmPick` (`confirm_pick.go:58`) | per allocation, ascending unit id: stock unit row, its bin row -> reservation row -> bin level rows -> outbox |
+| `ConfirmPicksForOrder` (`confirm_picks_for_order.go:343`) | `ConfirmPick` once per reservation of the line or order, in one transaction: each reservation's rows ascending, but NOT ascending across reservations (see below) |
+| `AllocateTransferStock` (`allocate_transfer_stock.go:196`) | stock unit rows ascending unit id -> reservation row -> transfer ledger -> outbox |
+| `RelocateStock` (and the relocation and replenishment task handlers that call it) (`relocate_stock.go:147`) | bins in id order -> stock unit rows ascending unit id -> relocation row -> level rows -> outbox |
+| `StowTote` (`stow_tote.go:141`) | bins in id order -> stock unit rows ascending unit id -> level rows -> outbox |
+| `RunCycleCount` shortfall (`run_cycle_count.go:139`) | stock unit rows ascending unit id (the units are chosen in count order, written in id order) -> level rows -> outbox |
+| `BreakCase` (`break_case.go:229`) | the case's unit row, then an INSERT of a new loose unit (a row no other transaction holds) |
+| single-unit writers: `StowStock` (`stow_stock.go:107`), `StowContainer` (`stow_container.go:153`, `:192`), `FillTote` (`fill_tote.go:105`), `StowTransferStock` (`stow_transfer_stock.go:266`) | (staged row, ADR 0058, for the stows that draw it) -> one stock unit row -> level rows -> outbox |
+| receipt, receiving hold, disposition (ADR 0058) | staged row / held unit row -> outbox; no existing stock unit row |
+| bin level resync (ADR 0056) | level rows only |
 
 Why no cycle exists among these writers:
 
@@ -97,30 +111,36 @@ Why no cycle exists among these writers:
   and `TestPostgres_DemandGuard_LazyExpiryUnderARequestTransaction_DoesNotDeadlock`
   (same demand under request transactions; with the lock taken only in a
   commit scope after the expiry it ended in `40P01`).
-- **Across demands, through stock rows.** Two reservation requests of
-  different demands can need the same stock rows: one lazy-expires its
-  reservation on unit A and draws on unit B while the other expires on B and
-  draws on A. Each writes its rows in ascending unit id, so both lock A before
-  B and one waits for the other instead of each holding what the other needs.
-  The second then finds a row the first changed and gets the optimistic `409`
+- **Through stock rows.** Every writer above that writes more than one
+  existing stock unit row writes them in ascending unit id, so two
+  transactions that share rows both lock the lower one first; one waits for
+  the other instead of each holding what the other needs. The second then
+  usually finds a row the first changed and gets the optimistic `409`
   (`ErrConcurrentModification`). Pinned by
-  `TestPostgres_DemandGuard_CrossDemandLazyExpiry_DoesNotDeadlock` (with the
-  rows written in expiry-then-draw order it ended in `40P01`).
-- **Reservation rows after stock rows.** The reservation scope writes its
-  reservation rows only after its stock rows, the same order as revoke,
-  confirm-pick and the read-side lazy expiry, so a revoke of an expired
-  reservation and a reservation request expiring it meet on the stock row
-  first.
+  `TestPostgres_DemandGuard_CrossDemandLazyExpiry_DoesNotDeadlock` (two
+  reservation requests; with the rows written in expiry-then-draw order it
+  ended in `40P01`) and
+  `TestPostgres_RevokeAndAReservationOfAnotherDemand_DoNotDeadlock` (a revoke
+  of a reservation drawn forward face first, i.e. [higher id, lower id]; with
+  the revoke walking allocations in that order it ended in `40P01`). The
+  Postgres reservation repo loads allocations by stock unit id, but the
+  writers sort them themselves and do not rely on that.
+- **Reservation rows after stock rows.** Every writer writes its reservation
+  rows only after its stock rows.
 - **Bin level rows last, in one order.** Every writer advances bin level rows
-  at the end of its transaction, sorted by (bin, sku, owner), so two writers
-  that share level rows take them in the same order.
+  at the end of its transaction, sorted by (bin, sku, owner).
 - **The staged ledger (ADR 0058).** Its writers lock the staged row first and
-  then only insert stock unit rows and advance level rows; a reservation
-  request never touches a staged row, and a new stock unit row is not one a
-  reservation request already holds. No cycle through the staged row.
+  then write at most one existing stock unit row (or insert new ones) and level
+  rows; a reservation request never touches a staged row. No cycle through
+  the staged row.
 
-The order of the stock rows a revoke or a confirm-pick takes among the
-allocations of one reservation is unchanged by this record.
+**Known exception.** `ConfirmPicksForOrder` confirms several reservations of
+one order in one transaction, each in ascending unit id but one reservation
+after the other. When two reservations of that order sit on units in opposite
+order to another transaction's (e.g. reservation 1 on B, reservation 2 on A,
+while a reservation request of another demand writes A then B), the two can
+still cycle and Postgres aborts one with `40P01`. It is not changed by this
+record.
 
 ## Consequences
 
@@ -133,8 +153,12 @@ allocations of one reservation is unchanged by this record.
 - A request decides its allocation under the lock, so it never loses a stock
   row race to a request of its own demand. A request of another demand that
   touches the same rows meanwhile makes the later writer fail with the
-  optimistic `409` (its lazy expiry rolls back with it and is redone on the
-  next read); two reservation requests never deadlock.
+  optimistic `409` `concurrent-modification`. The loser's lazy expiry rolls
+  back with it (it is redone on the next read of the demand), and the caller
+  must retry: the `409` is RETRYABLE and an Idempotency-Key is released, not
+  stored, on it. Under contention this is more often than on the old path,
+  where the lazy expiry committed in a scope of its own. Two reservation
+  requests never deadlock.
 
 ## Verification
 
@@ -154,8 +178,17 @@ allocations of one reservation is unchanged by this record.
   identical requests -> one ACTIVE row and one `StockReserved` outbox row;
   distinct lines both reserve; the three lock-order barriers; a refusal
   commits the lazy expiry; no lock outside a transaction.
+- `demand_guard_outcome_integration_test.go`: a failure after the draw
+  persists nothing (the stock rows reserve exactly what is ACTIVE); two
+  timed-out reservations of one demand on one unit are both released.
+- `stock_row_order_integration_test.go`: a revoke of a reservation drawn
+  forward face first and a reservation of another demand on the same two
+  units do not deadlock.
+- `internal/application/usecases/reserve_scope_outcome_test.go`: one test per
+  outcome (success, declared refusal, error after the draw, an expiry that
+  fails midway).
 - `internal/adapters/outbound/memory/demand_guard_test.go`: one demand at a
-  time, a waiter gives up when its ctx ends.
+  time, a waiter gives up when its ctx ends and leaves no entry behind.
 - `cmd/inventory/demand_guard_wiring_test.go`: the composition root wires the
   Postgres guard into `POST /reservations` and the full-case reservation.
 - `features/demand_ref.feature`: "two identical reservation requests at the
