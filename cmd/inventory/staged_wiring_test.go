@@ -27,7 +27,7 @@ func stagedAdapters() adapterSet {
 // the adapter set's one ledger.
 func TestBuildServer_WiresTheStagedLedgerIntoTheReceiptAndEveryReceivedStow(t *testing.T) {
 	set := stagedAdapters()
-	s := buildServer(set, system.Clock{}, nil, noHandlingUnits{}, noLocationTypes{}, nil, nil)
+	s := buildServer(set, system.Clock{}, nil, noHandlingUnits{}, noLocationTypes{}, noServices{}, nil, nil)
 	if s.ReceiveStock.Staged != set.staged {
 		t.Fatal("POST /stock-receipts must stage into the ledger")
 	}

@@ -31,6 +31,10 @@ func (c *Consumer) apply(value []byte) error {
 		return c.applySlotRegistered(e.DataAs)
 	case typeLocationSlotHandlingUnitDeclared:
 		return c.applyHandlingUnitDeclared(e.DataAs)
+	case typeLocationSlotTakenOutOfService:
+		return c.applyTakenOutOfService(e.DataAs)
+	case typeLocationSlotReturnedToService:
+		return c.applyReturnedToService(e.DataAs)
 	case typeLocationSlotDecommissioned:
 		var data slotData
 		if err := e.DataAs(&data); err != nil {
@@ -40,6 +44,8 @@ func (c *Consumer) apply(value []byte) error {
 		delete(c.slots, data.LocationCode)
 		delete(c.handlingUnits, data.LocationCode)
 		delete(c.locationTypes, data.LocationCode)
+		// A decommission ends any open period without a return (ADR 0060).
+		delete(c.outOfService, data.LocationCode)
 		c.mu.Unlock()
 	default:
 		// Every other event on this topic (SiteRegistered, AisleRegistered,

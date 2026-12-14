@@ -301,13 +301,17 @@ channels:
 
   warehouse.facility.events:
     description: |
-      facility-layout's integration topic. Consumed ONLY for the four types the
-      facility cache dispatches on (ADR 0024 / this repo's ADR 0047):
+      facility-layout's integration topic. Consumed ONLY for the six types the
+      facility cache dispatches on (ADR 0024 / this repo's ADR 0047, ADR 0060):
       `ZoneRegistered` (zone classification: temperature + hazmat, for stow
       legality), `LocationSlotRegistered` (slot existence, zone and optional
       handling unit), `LocationSlotDecommissioned` (evict the slot; the stow
-      check then fails open for it) and `LocationSlotHandlingUnitDeclared`
-      (set/change a bin's handling unit, ADR 0040). The consumer rebuilds an
+      check then fails open for it), `LocationSlotHandlingUnitDeclared`
+      (set/change a bin's handling unit, ADR 0040) and
+      `LocationSlotTakenOutOfService` / `LocationSlotReturnedToService` (open
+      and close a bin's out-of-service period, ordered by the producer's
+      `since` and `returnedAt`; while open, every REST write of stock into the
+      bin answers 409 location-out-of-service, ADR 0060). The consumer rebuilds an
       in-memory cache from the topic's FULL history on every start (offset
       reset to the first offset) under a dedicated PER-PROCESS consumer group
       `inventory-storage-facility-location-cache-<host>-<pid>-<nanos>`
@@ -331,6 +335,8 @@ channels:
           - $ref: "#/components/messages/FacilityLayoutLocationSlotRegistered"
           - $ref: "#/components/messages/FacilityLayoutLocationSlotDecommissioned"
           - $ref: "#/components/messages/FacilityLayoutLocationSlotHandlingUnitDeclared"
+          - $ref: "#/components/messages/FacilityLayoutLocationSlotTakenOutOfService"
+          - $ref: "#/components/messages/FacilityLayoutLocationSlotReturnedToService"
 
   warehouse.slotting-optimization.events:
     description: |
@@ -770,6 +776,40 @@ components:
           description: Consumed from facility-layout.
       payload:
         $ref: "#/components/schemas/FacilityLayoutLocationSlotHandlingUnitDeclaredEvent"
+    FacilityLayoutLocationSlotTakenOutOfService:
+      name: FacilityLayoutLocationSlotTakenOutOfService
+      title: LocationSlotTakenOutOfService (from facility-layout, consumed)
+      summary: A slot stopped taking work for a while (facility-layout ADR 0052).
+      description: >
+        CONSUMED, not produced. Pinned by facility-layout's `apis/asyncapi.yaml`:
+        type `com.warehouse.wms.facility-layout.locationslot.LocationSlotTakenOutOfService`,
+        `source=/warehouse/facility-layout`, subject and Kafka key = the locationCode.
+        Opens the bin's out-of-service period in the facility cache (ADR 0060).
+        Only the fields the facility cache relies on are listed; the producer's
+        own AsyncAPI is authoritative and unknown fields are ignored.
+      contentType: application/cloudevents+json
+      tags:
+        - name: facility-layout
+          description: Consumed from facility-layout.
+      payload:
+        $ref: "#/components/schemas/FacilityLayoutLocationSlotTakenOutOfServiceEvent"
+    FacilityLayoutLocationSlotReturnedToService:
+      name: FacilityLayoutLocationSlotReturnedToService
+      title: LocationSlotReturnedToService (from facility-layout, consumed)
+      summary: A slot that was out of service takes work again (facility-layout ADR 0052).
+      description: >
+        CONSUMED, not produced. Pinned by facility-layout's `apis/asyncapi.yaml`:
+        type `com.warehouse.wms.facility-layout.locationslot.LocationSlotReturnedToService`,
+        `source=/warehouse/facility-layout`, subject and Kafka key = the locationCode.
+        Closes the bin's out-of-service period unless it started after
+        `returnedAt` (ADR 0060). Only the fields the facility cache relies on
+        are listed; unknown fields are ignored.
+      contentType: application/cloudevents+json
+      tags:
+        - name: facility-layout
+          description: Consumed from facility-layout.
+      payload:
+        $ref: "#/components/schemas/FacilityLayoutLocationSlotReturnedToServiceEvent"
 
     SlottingSlotPlanApproved:
       name: SlottingSlotPlanApproved
@@ -2933,6 +2973,72 @@ components:
             handlingUnit:
               type: string
               enum: [EACH, CASE, PALLET]
+
+    FacilityLayoutLocationSlotTakenOutOfServiceEvent:
+      type: object
+      description: >
+        CloudEvents 1.0 envelope of facility-layout's LocationSlotTakenOutOfService as consumed here
+        (not composed from CloudEventBase, whose `source` is this service's own).
+      required: [specversion, id, source, type, subject, time, datacontenttype, data]
+      properties:
+        specversion: { type: string, enum: ["1.0"] }
+        id:
+          type: string
+          description: CloudEvents id. A redelivery re-applies harmlessly (the state is ordered by `since`).
+        source: { type: string, enum: ["/warehouse/facility-layout"] }
+        type:
+          type: string
+          const: "com.warehouse.wms.facility-layout.locationslot.LocationSlotTakenOutOfService"
+        subject:
+          type: string
+          description: The locationCode (also the Kafka key).
+        time: { type: string, format: date-time }
+        datacontenttype: { type: string, enum: ["application/json"] }
+        dataschema:
+          type: string
+          description: urn:warehouse:facility-layout:events:LocationSlotTakenOutOfService:v1
+        data:
+          type: object
+          required: [locationCode, since]
+          properties:
+            locationCode: { type: string }
+            since:
+              type: string
+              format: date-time
+              description: Start of the period; orders the facts of one location.
+
+    FacilityLayoutLocationSlotReturnedToServiceEvent:
+      type: object
+      description: >
+        CloudEvents 1.0 envelope of facility-layout's LocationSlotReturnedToService as consumed here
+        (not composed from CloudEventBase, whose `source` is this service's own).
+      required: [specversion, id, source, type, subject, time, datacontenttype, data]
+      properties:
+        specversion: { type: string, enum: ["1.0"] }
+        id:
+          type: string
+          description: CloudEvents id. A redelivery re-applies harmlessly (the state is ordered by `returnedAt`).
+        source: { type: string, enum: ["/warehouse/facility-layout"] }
+        type:
+          type: string
+          const: "com.warehouse.wms.facility-layout.locationslot.LocationSlotReturnedToService"
+        subject:
+          type: string
+          description: The locationCode (also the Kafka key).
+        time: { type: string, format: date-time }
+        datacontenttype: { type: string, enum: ["application/json"] }
+        dataschema:
+          type: string
+          description: urn:warehouse:facility-layout:events:LocationSlotReturnedToService:v1
+        data:
+          type: object
+          required: [locationCode, returnedAt]
+          properties:
+            locationCode: { type: string }
+            returnedAt:
+              type: string
+              format: date-time
+              description: When the location came back; a period that started after it stays open.
 
     ProductMasterProductClassifiedEvent:
       type: object

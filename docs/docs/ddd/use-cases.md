@@ -133,6 +133,12 @@ the stow path); `http` makes the original synchronous call to facility-layout
   with `ErrHazmatZoneRequired` (409).
 - A `TemperatureSensitive` SKU stowed into a bin whose zone temperature class
   does not match is rejected with `ErrTemperatureClassMismatch` (409).
+- A stow (loose, container, case break, tote), a transfer stow or a REST
+  relocation into a bin facility-layout has taken out of service is rejected
+  with `ErrLocationOutOfService` (409 `location-out-of-service`, RETRYABLE)
+  until the bin returns; stock already in it stays booked and reservable, and
+  a completed RELOCATE or REPLENISH task is still booked
+  ([ADR 0060](/docs/adr/0060)).
 - **Fail-open for unclassified/unknown bins:** `Known=false` (facility-layout
   has no record of that location — a 404 in `http` mode, an unseen or
   decommissioned slot in `kafka` mode) permits the stow.

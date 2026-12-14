@@ -203,7 +203,9 @@ positions the other services — this one included — as downstream
 This service now conforms to it in code. With `LOCATION_LOOKUP_MODE=kafka`
 (what the `warehouse-infra` cluster runs), `internal/adapters/outbound/facilitycache`
 consumes `warehouse.facility.events` — `ZoneRegistered`,
-`LocationSlotRegistered`, `LocationSlotDecommissioned`, taken in
+`LocationSlotRegistered`, `LocationSlotDecommissioned` and the out-of-service
+period facts `LocationSlotTakenOutOfService` / `LocationSlotReturnedToService`
+([ADR 0060](/docs/adr/0060)), taken in
 `facility-layout`'s own shape with no translation layer — into a local,
 in-memory read model of zone hazmat rating and temperature class per location
 code ([ADR 0013](/docs/adr/0013-location-classification-via-facility-events)).

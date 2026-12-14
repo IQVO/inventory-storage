@@ -27,7 +27,7 @@ func TestBuildServer_WiresTheToteUseCasesInTheUnitOfWork(t *testing.T) {
 	set.uow = uow
 	containers := memory.NewContainerRepo()
 	set.containers, set.totes, set.containerStock = containers, memory.NewToteRepo(containers), memory.NewStockRepo()
-	s := buildServer(set, system.Clock{}, nil, noHandlingUnits{}, noLocationTypes{}, nil, nil)
+	s := buildServer(set, system.Clock{}, nil, noHandlingUnits{}, noLocationTypes{}, noServices{}, nil, nil)
 
 	if s.RegisterTote.UnitOfWork != uow || s.FillTote.UnitOfWork != uow || s.StowTote.UnitOfWork != uow {
 		t.Fatal("RegisterTote, FillTote and StowTote must run in the adapter set's UnitOfWork")
@@ -45,7 +45,7 @@ func TestBuildServer_WiresTheToteUseCasesInTheUnitOfWork(t *testing.T) {
 // LocationTypes lookup (ADR 0054, D9).
 func TestBuildServer_WiresTheLocationTypesIntoEveryLooseStow(t *testing.T) {
 	types := memory.NewBinLocationTypes()
-	s := buildServer(memoryAdapters(quietLogger()), system.Clock{}, nil, noHandlingUnits{}, types, nil, nil)
+	s := buildServer(memoryAdapters(quietLogger()), system.Clock{}, nil, noHandlingUnits{}, types, noServices{}, nil, nil)
 	if s.StowStock.LocationTypes != types || s.BreakCase.LocationTypes != types ||
 		s.StowTransferStock.LocationTypes != types || s.RelocateStock.LocationTypes != types {
 		t.Fatal("StowStock, BreakCase, StowTransferStock and RelocateStock must share the location-type lookup")
@@ -61,7 +61,7 @@ func TestBuildServer_WiresThePlacementAndLevelsIntoTheToteFillAndStow(t *testing
 	set.binLevels = memory.NewBinLevelLedger(memory.NewStockRepo())
 	containers := memory.NewContainerRepo()
 	set.containers, set.totes, set.containerStock = containers, memory.NewToteRepo(containers), memory.NewStockRepo()
-	s := buildServer(set, memory.SystemClock{}, nil, noHandlingUnits{}, noLocationTypes{}, nil, nil)
+	s := buildServer(set, memory.SystemClock{}, nil, noHandlingUnits{}, noLocationTypes{}, noServices{}, nil, nil)
 
 	if s.FillTote.Placement == nil || s.StowTote.Placement != s.FillTote.Placement {
 		t.Fatal("FillTote and StowTote must share the plain stow's placement rules")

@@ -134,6 +134,16 @@ func loadTote(ctx context.Context, totes ports.ToteRepo, lpn string) (*container
 	return t, nil
 }
 
+// inService refuses a placement into a bin facility-layout has out of
+// service (ADR 0060), whatever the placement carries. A nil StowStock applies
+// no rule.
+func (uc *StowStock) inService(ctx context.Context, bin shared.BinId) error {
+	if uc == nil {
+		return nil
+	}
+	return refuseOutOfService(ctx, uc.Services, bin)
+}
+
 // placeable runs StowStock's placement and segregation rules for sku in bin.
 // A nil StowStock applies none (the optional Placement of the tote use cases).
 func (uc *StowStock) placeable(ctx context.Context, sku shared.SKU, bin shared.BinId) error {

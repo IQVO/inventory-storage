@@ -16,6 +16,7 @@ func buildServer(
 	locationLookup ports.LocationClassificationLookup,
 	handlingUnits ports.BinHandlingUnitLookup,
 	locationTypes ports.BinLocationTypeLookup,
+	services ports.BinServiceLookup,
 	reservationMetrics ports.ReservationMetrics,
 	readiness *inboundhttp.Readiness,
 ) *inboundhttp.Server {
@@ -25,13 +26,13 @@ func buildServer(
 	reserve := &usecases.ReserveStock{Stock: stockRepo, Reservations: reservationRepo, Events: publisher, Clock: clock, Metrics: reservationMetrics, UnitOfWork: uow, Levels: levels, Forward: postgres.NewForwardFaceRepo(a.pool)}
 	// placement applies the hazmat, temperature and segregation rules of a
 	// plain stow to container stows and case breaks.
-	placement := &usecases.StowStock{Stock: stockRepo, Classifications: classificationRepo, LocationLookup: locationLookup}
+	placement := &usecases.StowStock{Stock: stockRepo, Classifications: classificationRepo, LocationLookup: locationLookup, Services: services}
 	return &inboundhttp.Server{
 		ReceiveStock: a.receiveStock(clock),
 		StowStock: &usecases.StowStock{
 			Stock: stockRepo, Locations: locationRepo, Events: publisher, Clock: clock,
 			Classifications: classificationRepo, LocationLookup: locationLookup, UnitOfWork: uow, Levels: levels,
-			LocationTypes: locationTypes, Staged: a.stagedDraw(),
+			LocationTypes: locationTypes, Services: services, Staged: a.stagedDraw(),
 		},
 		ReserveStock:               reserve,
 		RevokeReservation:          &usecases.RevokeReservation{Stock: stockRepo, Reservations: reservationRepo, Events: publisher, Clock: clock, Metrics: reservationMetrics, UnitOfWork: uow, Levels: levels},
@@ -78,8 +79,10 @@ func buildServer(
 			Levels:     levels,
 			// LocationTypes keeps loose stock out of an AutomatedStorage bin.
 			LocationTypes: locationTypes,
+			// Services refuses an out-of-service bin (ADR 0060).
+			Services: services,
 		},
-		RelocateStock: newRelocateStock(a, clock, locationTypes),
+		RelocateStock: restRelocateStock(a, clock, locationTypes, services),
 		GetRelocation: &usecases.GetRelocation{Relocations: a.relocations},
 		// Held stock (ADR 0052): the list read and the disposition decision.
 		ListHeldStock:         &usecases.ListHeldStock{Held: a.held, Clock: clock},
@@ -114,4 +117,14 @@ func newRelocateStock(a adapterSet, clock ports.Clock, locationTypes ports.BinLo
 		Events: a.publisher, Clock: clock, UnitOfWork: a.uow, Levels: a.levelEmitter(clock),
 		LocationTypes: locationTypes,
 	}
+}
+
+// restRelocateStock is POST /relocations' RelocateStock: the shared one plus
+// the out-of-service refusal of the destination (ADR 0060). The TaskCompleted
+// branches keep newRelocateStock without it, because they book a move the
+// floor already made.
+func restRelocateStock(a adapterSet, clock ports.Clock, locationTypes ports.BinLocationTypeLookup, services ports.BinServiceLookup) *usecases.RelocateStock {
+	rs := newRelocateStock(a, clock, locationTypes)
+	rs.Services = services
+	return rs
 }

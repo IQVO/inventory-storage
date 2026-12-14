@@ -14,22 +14,17 @@ import (
 	"github.com/claudioed/inventory-storage/internal/domain/stock"
 )
 
+// statusGroups map the errors of one feature each, ahead of the shared switch.
+var statusGroups = []func(error) (int, bool){notFoundStatus, countOverageStatus, locationStateStatus}
+
 // statusFor maps a typed domain/application error to an HTTP status code.
 func statusFor(err error) int {
-	if status, ok := countOverageStatus(err); ok {
-		return status
+	for _, group := range statusGroups {
+		if status, ok := group(err); ok {
+			return status
+		}
 	}
 	switch {
-	case errors.Is(err, usecases.ErrStockUnitNotFound),
-		errors.Is(err, usecases.ErrBinNotFound),
-		errors.Is(err, usecases.ErrReservationNotFound),
-		errors.Is(err, usecases.ErrRelocationNotFound),
-		errors.Is(err, usecases.ErrContainerNotFound),
-		errors.Is(err, usecases.ErrToteNotFound),
-		errors.Is(err, usecases.ErrHeldUnitNotFound),
-		errors.Is(err, usecases.ErrProductClassificationNotFound):
-		return http.StatusNotFound
-
 	case errors.Is(err, shared.ErrEmptySKU),
 		errors.Is(err, shared.ErrEmptySiteID),
 		errors.Is(err, shared.ErrEmptyBinID),
@@ -96,6 +91,31 @@ func statusFor(err error) int {
 	default:
 		return http.StatusInternalServerError
 	}
+}
+
+// notFoundStatus maps a lookup of an id this service has no record of.
+func notFoundStatus(err error) (int, bool) {
+	switch {
+	case errors.Is(err, usecases.ErrStockUnitNotFound),
+		errors.Is(err, usecases.ErrBinNotFound),
+		errors.Is(err, usecases.ErrReservationNotFound),
+		errors.Is(err, usecases.ErrRelocationNotFound),
+		errors.Is(err, usecases.ErrContainerNotFound),
+		errors.Is(err, usecases.ErrToteNotFound),
+		errors.Is(err, usecases.ErrHeldUnitNotFound),
+		errors.Is(err, usecases.ErrProductClassificationNotFound):
+		return http.StatusNotFound, true
+	}
+	return 0, false
+}
+
+// locationStateStatus maps a refusal that depends on the location's state as
+// facility-layout reports it (ADR 0060).
+func locationStateStatus(err error) (int, bool) {
+	if errors.Is(err, usecases.ErrLocationOutOfService) {
+		return http.StatusConflict, true
+	}
+	return 0, false
 }
 
 // countOverageStatus maps the count-overage and count-line errors (ADR 0057), and
@@ -241,6 +261,7 @@ func baseProblemCatalog() []problemEntry {
 		{container.ErrToteNotPlaced, problemInfo{"tote-not-placed", "Tote is not in a bin; stow it before filling it", classRetryable}},
 		{container.ErrToteReserved, problemInfo{"tote-reserved", "Tote holds reserved stock and cannot be stowed elsewhere", classRetryable}},
 		{usecases.ErrAutomatedStorageRequiresContainer, problemInfo{"automated-storage-requires-container", "An automated storage location holds container stock only", classRetryable}},
+		{usecases.ErrLocationOutOfService, problemInfo{"location-out-of-service", "The location is out of service", classRetryable}},
 	}
 }
 

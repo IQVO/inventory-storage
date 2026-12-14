@@ -1235,11 +1235,13 @@ subscriptions:
           - com.warehouse.wms.facility-layout.locationslot.LocationSlotRegistered
           - com.warehouse.wms.facility-layout.locationslot.LocationSlotDecommissioned
           - com.warehouse.wms.facility-layout.locationslot.LocationSlotHandlingUnitDeclared
+          - com.warehouse.wms.facility-layout.locationslot.LocationSlotTakenOutOfService
+          - com.warehouse.wms.facility-layout.locationslot.LocationSlotReturnedToService
     business:
       capability: inventory.facility-classification
       process: facility-classification-sync
       projection: LocationClassificationLookup   # pure in-memory read model (facility cache), rebuilt from the full topic on every start; no use case
-      purpose: Keep the in-memory cache of zone classification, slot existence and bin handling unit that stow legality is checked against (ADR 0013, ADR 0047).
+      purpose: Keep the in-memory cache of zone classification, slot existence, bin handling unit and out-of-service periods that stow legality is checked against (ADR 0013, ADR 0047, ADR 0060).
   - id: consume-slotting-optimization-slot-plan-events
     operation:
       asset: slotting-optimization/asyncapi    # pinned: internal/adapters/inbound/kafka/testdata/slotting-optimization.asyncapi.yaml

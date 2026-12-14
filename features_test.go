@@ -98,6 +98,8 @@ type world struct {
 
 	// totes holds the tote wiring (features_totes_test.go, ADR 0054).
 	totes toteWorld
+	// services is the out-of-service copy every REST stow reads (ADR 0060).
+	services *memory.BinServices
 
 	// resync holds the bin level resync state (features_resync_test.go, ADR 0056).
 	resync resyncState
@@ -142,6 +144,7 @@ func (w *world) start() {
 	w.wireContainers(s, reservationRepo)
 	w.wireRules(s)
 	w.wireTotes(s)
+	w.wireOutOfService(s)
 	w.wireOverages(s)
 	w.status = 0
 	w.body = nil
@@ -761,6 +764,7 @@ func InitializeScenario(sc *godog.ScenarioContext) {
 	w.registerTransferSagaSteps(sc)
 	w.registerRuleSteps(sc)
 	w.registerToteSteps(sc)
+	w.registerOutOfServiceSteps(sc)
 	w.registerToteFieldSteps(sc)
 	w.registerResyncSteps(sc)
 	w.registerOverageSteps(sc)
