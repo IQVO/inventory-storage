@@ -156,3 +156,28 @@ func TestAnOutOfServiceFactWithoutItsRequiredFieldsIsRefused(t *testing.T) {
 		})
 	}
 }
+
+func TestAPeriodStartingAtTheInstantOfTheLastReturnStaysInService(t *testing.T) {
+	c := newTestConsumer(nil, nil)
+	applyAll(t, c, returned(t, "", "2026-12-14T08:30:00Z"), taken(t, "2026-12-14T08:30:00Z"))
+	assertOutOfService(t, c, false)
+}
+
+func TestAnOlderStartDoesNotMoveTheOpenPeriodBack(t *testing.T) {
+	c := newTestConsumer(nil, nil)
+	applyAll(t, c,
+		taken(t, "2026-12-13T10:00:00Z"),
+		taken(t, "2026-12-01T10:00:00Z"),
+		returned(t, "2026-12-01T10:00:00Z", "2026-12-02T10:00:00Z"))
+	assertOutOfService(t, c, true)
+}
+
+func TestALateOlderReturnKeepsTheNewestReturn(t *testing.T) {
+	c := newTestConsumer(nil, nil)
+	applyAll(t, c,
+		taken(t, "2026-12-13T10:00:00Z"),
+		returned(t, "2026-12-13T10:00:00Z", "2026-12-14T08:30:00Z"),
+		returned(t, "2026-12-01T10:00:00Z", "2026-12-02T10:00:00Z"),
+		taken(t, "2026-12-13T10:00:00Z"))
+	assertOutOfService(t, c, false)
+}
