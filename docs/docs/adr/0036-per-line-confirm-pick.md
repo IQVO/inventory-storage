@@ -137,5 +137,5 @@ four repos ship in any order. This record is this service's part.
   `GET /reservations?demandRef=`, which carries `lineNo`.
 - The first reservation for a line that races a retry of the same line was
   protected only by the best-effort replay guard when this record was written;
-  ADR 0059 makes it hard per `demandRef` (a transaction advisory lock and an
-  in-transaction re-check, still no database uniqueness constraint).
+  ADR 0059 makes it hard per `demandRef` (each request runs in one transaction that takes a
+  demand advisory lock first; still no database uniqueness constraint).

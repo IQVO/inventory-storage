@@ -6,10 +6,10 @@
 #     missing-demand-ref, "there is no list-all semantics for this
 #     endpoint"); the response example shows one REVOKED and one ACTIVE
 #     reservation for the same demandRef (a revoke followed by a retry).
-#   - apis/openapi.yaml — POST /reservations (reserveStock): "Idempotent
-#     (best-effort) by demandRef: retrying this call after a dropped
-#     response returns the existing ACTIVE reservation for the same
-#     demandRef instead of creating a second one".
+#   - apis/openapi.yaml — POST /reservations (reserveStock): "Idempotent by
+#     (demandRef, sku, quantity), and hard per demandRef (ADR 0059): retrying
+#     this call after a dropped response, or sending it twice at the same
+#     moment, returns the existing ACTIVE reservation ... instead of creating a second one".
 #   - .claude/rules/rest-api.md — "GET /reservations?demandRef= is the read
 #     side backing the fleet's cross-service Order Lifecycle console
 #     screen ... It returns every Reservation ever created against a
