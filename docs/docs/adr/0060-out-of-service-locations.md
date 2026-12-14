@@ -11,10 +11,10 @@ description: "ADR 0060: the facility cache consumes facility-layout's LocationSl
 
 ## Status
 
-Accepted (2026-12-14). Extends [ADR 0013](/docs/adr/0013) (the event-fed
+Accepted (2026-12-14). Extends [ADR 0013](/docs/adr/0013-location-classification-via-facility-events) (the event-fed
 facility cache) and follows the guard shape of [ADR 0054](/docs/adr/0054)
 (no loose stock in `AutomatedStorage`). Replay classes:
-[ADR 0053](/docs/adr/0053). Producer side: facility-layout ADR 0052.
+[ADR 0053](/docs/adr/0053-idempotency-replay-classes). Producer side: facility-layout ADR 0052.
 
 ## Context
 
