@@ -151,6 +151,8 @@ product-master ADR 0003 stage E.
    - `com.warehouse.wms.facility-layout.locationslot.LocationSlotRegistered`
    - `com.warehouse.wms.facility-layout.locationslot.LocationSlotHandlingUnitDeclared` (ADR 0047)
    - `com.warehouse.wms.facility-layout.locationslot.LocationSlotDecommissioned`
+   - `com.warehouse.wms.facility-layout.locationslot.LocationSlotTakenOutOfService` (ADR 0060)
+   - `com.warehouse.wms.facility-layout.locationslot.LocationSlotReturnedToService` (ADR 0060)
    - `com.warehouse.wms.facility-layout.zone.ZoneRegistered`
    - `com.warehouse.wms.product-master.product.ProductClassified` (topic
      `warehouse.product-master.events`, source `/warehouse/product-master`;
@@ -176,6 +178,8 @@ These strings must be byte-identical on both sides:
 com.warehouse.wms.facility-layout.locationslot.LocationSlotRegistered       -> inventory-storage
 com.warehouse.wms.facility-layout.locationslot.LocationSlotHandlingUnitDeclared  -> inventory-storage
 com.warehouse.wms.facility-layout.locationslot.LocationSlotDecommissioned   -> inventory-storage
+com.warehouse.wms.facility-layout.locationslot.LocationSlotTakenOutOfService -> inventory-storage (ADR 0060)
+com.warehouse.wms.facility-layout.locationslot.LocationSlotReturnedToService -> inventory-storage (ADR 0060)
 com.warehouse.wms.facility-layout.zone.ZoneRegistered                       -> inventory-storage
 com.warehouse.wms.product-master.product.ProductClassified                  -> inventory-storage (ADR 0034)
 com.warehouse.wms.inbound-receiving.receipt.ReceiptLineReceived             -> inventory-storage (ADR 0037)

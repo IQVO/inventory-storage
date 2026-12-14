@@ -226,7 +226,7 @@ Omitted: the clean-count branch (only `CycleCountCompleted` with
 | StockUnit, Bin, Reservation, ProductClassification | Aggregate | `internal/domain/stock`, `location`, `reservation`, `product` |
 | StockReceived, ItemStowed, LocationRecorded, StockReserved, ReservationRevoked, ReservationExpired, StockPicked, ItemUnlocated, CycleCountCompleted, DiscrepancyDetected | Domain Event | `internal/domain/shared/events.go` |
 | ProductClassified | Domain Event (external, product-master's) | consumed in `internal/adapters/inbound/kafka/product_master_consumer.go` (ADR 0034); this service no longer raises or publishes one |
-| ZoneRegistered, LocationSlotRegistered, LocationSlotDecommissioned | Domain Event (external) | consumed in `internal/adapters/outbound/facilitycache/consumer.go` |
+| ZoneRegistered, LocationSlotRegistered, LocationSlotDecommissioned, LocationSlotTakenOutOfService, LocationSlotReturnedToService | Domain Event (external) | consumed in `internal/adapters/outbound/facilitycache/consumer.go` |
 | TaskCompleted | Domain Event (external) | consumed in `internal/adapters/inbound/kafka/task_completed_consumer.go` (ADR 0035) |
 | Placement check | Policy | `StowStock.checkPlacement` |
 | Same-bin DOT segregation | Policy | `StowStock.checkSegregation`, `product.Incompatible` |
