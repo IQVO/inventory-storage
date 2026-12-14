@@ -116,7 +116,17 @@ func kafkaLocationLookup(ctx context.Context, brokers []string, logger *slog.Log
 		_ = consumer.Close()
 		return locationLookupHandle{runDone: runDone}, err
 	}
-	return locationLookupHandle{lookup: consumer, handlingUnits: consumer, locationTypes: consumer, services: consumer, runDone: runDone, close: func() { _ = consumer.Close() }}, nil
+	return cacheHandle(consumer, runDone), nil
+}
+
+// cacheHandle is the kafka mode's handle: the one facility cache answers
+// every lookup the use cases read (classification, handling unit, location
+// type and out-of-service state), and closing the handle closes it.
+func cacheHandle(consumer *facilitycache.Consumer, runDone chan struct{}) locationLookupHandle {
+	return locationLookupHandle{
+		lookup: consumer, handlingUnits: consumer, locationTypes: consumer, services: consumer,
+		runDone: runDone, close: func() { _ = consumer.Close() },
+	}
 }
 
 // dialFacilityCache is retried for the same reason the Postgres dials are:
