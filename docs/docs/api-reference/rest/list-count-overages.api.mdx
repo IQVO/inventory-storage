@@ -1,0 +1,70 @@
+---
+id: list-count-overages
+title: "List the surplus cycle counts found"
+description: "The overages cycle counts recorded (ADR 0057): more physically present in a bin than the records say. An overage is a claim awaiting a decision, never usable stock. Oldest first (ties by id), filtered by `state` (absent: every state) and `binId`. Keyset-paginated (REST guideline section 3): `{items, nextCursor}`, `limit` (1-500, default 100) and the opaque `cursor`. Any other query parameter is 400 `unknown-query-parameter`. Side-effect-free."
+sidebar_label: "List the surplus cycle counts found"
+hide_title: true
+hide_table_of_contents: true
+api: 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
+sidebar_class_name: "get api-method"
+info_path: docs/api-reference/rest/inventory-storage-api
+custom_edit_url: null
+hide_send_button: true
+---
+
+import MethodEndpoint from "@theme/ApiExplorer/MethodEndpoint";
+import ParamsDetails from "@theme/ParamsDetails";
+import RequestSchema from "@theme/RequestSchema";
+import StatusCodes from "@theme/StatusCodes";
+import OperationTabs from "@theme/OperationTabs";
+import TabItem from "@theme/TabItem";
+import Heading from "@theme/Heading";
+import Translate from "@docusaurus/Translate";
+
+<Heading
+  as={"h1"}
+  className={"openapi__heading"}
+  children={"List the surplus cycle counts found"}
+>
+</Heading>
+
+<MethodEndpoint
+  method={"get"}
+  path={"/count-overages"}
+  context={"endpoint"}
+>
+  
+</MethodEndpoint>
+
+
+
+The overages cycle counts recorded (ADR 0057): more physically present in a bin than the records say. An overage is a claim awaiting a decision, never usable stock. Oldest first (ties by id), filtered by `state` (absent: every state) and `binId`. Keyset-paginated (REST guideline section 3): `{items, nextCursor}`, `limit` (1-500, default 100) and the opaque `cursor`. Any other query parameter is 400 `unknown-query-parameter`. Side-effect-free.
+
+<Heading
+  id={"request"}
+  as={"h2"}
+  className={"openapi-tabs__heading"}
+>
+  <Translate id="theme.openapi.request.title">Request</Translate>
+</Heading>
+
+<ParamsDetails
+  {...require("./list-count-overages.ParamsDetails.json")}
+>
+  
+</ParamsDetails>
+
+<RequestSchema
+  {...require("./list-count-overages.RequestSchema.json")}
+>
+  
+</RequestSchema>
+
+<StatusCodes
+  {...require("./list-count-overages.StatusCodes.json")}
+>
+  
+</StatusCodes>
+
+
+      

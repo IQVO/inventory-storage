@@ -145,6 +145,7 @@ const sidebars: SidebarsConfig = {
         'adr/0050-deterministic-forward-first-allocation',
         'adr/0055-agent-authority-levels',
         'adr/0056-bin-level-resync',
+        'adr/0057-cycle-count-overage-reconciliation',
         'adr/0058-receiving-holds-become-held-stock',
       ],
     },

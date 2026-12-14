@@ -39,7 +39,7 @@ func buildServer(
 		ConfirmPick:                &usecases.ConfirmPick{Stock: stockRepo, Locations: locationRepo, Reservations: reservationRepo, Events: publisher, Clock: clock, UnitOfWork: uow, Levels: levels, Containers: a.containers},
 		GetUsable:                  &usecases.GetUsable{Stock: stockRepo},
 		GetReservationsByDemandRef: &usecases.GetReservationsByDemandRef{Stock: stockRepo, Reservations: reservationRepo, Events: publisher, Clock: clock, UnitOfWork: uow, Levels: levels},
-		RunCycleCount:              &usecases.RunCycleCount{Stock: stockRepo, Events: publisher, Clock: clock, UnitOfWork: uow, Levels: levels, Containers: a.containers},
+		RunCycleCount:              &usecases.RunCycleCount{Stock: stockRepo, Events: publisher, Clock: clock, UnitOfWork: uow, Levels: levels, Containers: a.containers, Overages: a.overages},
 		StowContainer: &usecases.StowContainer{
 			Containers: a.containers, Stock: stockRepo, Locations: locationRepo, HandlingUnits: handlingUnits,
 			Events: publisher, Clock: clock, Placement: placement, UnitOfWork: uow, Levels: levels, Staged: a.stagedDraw(),
@@ -87,7 +87,14 @@ func buildServer(
 		// Held stock (ADR 0052): the list read and the disposition decision.
 		ListHeldStock:         &usecases.ListHeldStock{Held: a.held, Clock: clock},
 		DecideHeldDisposition: a.decideHeldDisposition(clock),
-		Classifications:       classificationRepo,
+		// Count overages (ADR 0057): the list read and the decision, which
+		// books an approved surplus under the same placement rules as a stow.
+		ListCountOverages: &usecases.ListCountOverages{Overages: a.overages},
+		ReconcileCountOverage: &usecases.ReconcileCountOverage{
+			Overages: a.overages, Stock: stockRepo, Locations: locationRepo, Events: publisher, Clock: clock, UnitOfWork: uow, Levels: levels,
+			Placement: &usecases.StowStock{Stock: stockRepo, Classifications: classificationRepo, LocationLookup: locationLookup, LocationTypes: locationTypes},
+		},
+		Classifications: classificationRepo,
 		// IdempotencyPool wires RequireIdempotencyKey onto every POST
 		// route (see inboundhttp.NewRouter). nil (in-memory/no-DATABASE_URL
 		// configuration) leaves those routes unprotected, mirroring

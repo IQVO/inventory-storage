@@ -94,6 +94,9 @@ analytics feed — same `type`, `subject`, Kafka key and `data`, only the
 exception-management (`DiscrepancyDetected`, `ItemUnlocated`) and
 returns-processing (`ItemStowed`); a change to their payload is a `.v2`
 type, never an edit.
+The count-overage decisions `bin.CountOverageReconciled` and
+`bin.CountOverageRejected` (ADR 0057, key = subject = bin id) are integration-only
+and have no consumer yet (`x-no-consumer-reason` in the spec).
 The Kafka adapter's `switch` has a `default: return nil` branch that
 silently drops every other domain event — deliberate, not an oversight.
 `apis/asyncapi.yaml` documents the full 13-message catalog (all four

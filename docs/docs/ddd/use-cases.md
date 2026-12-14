@@ -283,7 +283,7 @@ flowchart TD
     B --> C{"counted vs system"}
     C -->|equal| D["CycleCountCompleted<br/>discrepancy: false"]
     C -->|counted above system<br/>overage| E["DiscrepancyDetected"]
-    E --> F["CycleCountCompleted<br/>discrepancy: true<br/><i>no upward reconciliation</i>"]
+    E --> F["CycleCountCompleted<br/>discrepancy: true<br/><i>+ OPEN CountOverage (ADR 0057)</i>"]
     C -->|counted below system<br/>shortfall| G["DiscrepancyDetected"]
     G --> H["mark affected units UNLOCATED<br/>+ ItemUnlocated per unit"]
     H --> I["CycleCountCompleted<br/>discrepancy: true"]
@@ -291,10 +291,15 @@ flowchart TD
 
 Two deliberate choices are visible here:
 
-- **Overage is reported, never auto-reconciled.** More stock present than
+- **Overage is recorded, never auto-booked.** More stock present than
   recorded means goods entered without a receipt; inventing `StockUnit`s to
-  match would corrupt the ledger. The discrepancy is raised for a separate
-  receiving/audit process.
+  match would corrupt the ledger, and the count carries no SKU. The surplus
+  is saved as an `OPEN` `CountOverage` (one per SKU of the optional `lines`
+  breakdown) and `ReconcileCountOverage` settles it: APPROVE books a loose
+  stock unit in the counted bin under the rules of a stow
+  (`BinStockLevelChanged` COUNT, `CountOverageReconciled`), REJECT books
+  nothing (`CountOverageRejected`); a decided overage is 409
+  `count-overage-closed` ([ADR 0057](/docs/adr/0057-cycle-count-overage-reconciliation)).
 - **Shortfall marks whole units `UNLOCATED`**, not partial quantities. It is a
   conservative simplification that under-reports usable rather than
   over-reporting it, and it is recorded as such in the code.
