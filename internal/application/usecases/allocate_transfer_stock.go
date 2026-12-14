@@ -193,7 +193,7 @@ func (uc *AllocateTransferStock) decideNew(ctx context.Context, cmd TransferComm
 
 	// Stock decrements + the Reservation holding the stock + the
 	// ledger row + the reply event's outbox row: one transaction.
-	for _, unit := range touched {
+	for _, unit := range unitsByID(touched) {
 		if err := uc.Stock.Save(ctx, unit); err != nil {
 			return err
 		}

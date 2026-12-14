@@ -55,7 +55,7 @@ func (uc *ConfirmPick) Execute(ctx context.Context, reservationID string) error 
 	}
 
 	return uc.Levels.Atomically(ctx, uc.UnitOfWork, func(ctx context.Context) error {
-		for _, alloc := range res.Allocations() {
+		for _, alloc := range allocationsByUnitID(res) {
 			if err := uc.pickFromBin(ctx, alloc.StockUnitID, alloc.Quantity); err != nil {
 				return err
 			}

@@ -48,7 +48,8 @@ func TestDemandGuard_SerialisesOneDemandOnly(t *testing.T) {
 }
 
 // A waiter whose ctx ends gives up with ctx.Err() and holds nothing: the
-// holder's release still frees the demand for the next request.
+// holder's release still frees the demand for the next request, and once
+// nobody holds or waits for the demand its entry is gone.
 func TestDemandGuard_AWaiterGivesUpWhenItsContextEnds(t *testing.T) {
 	g := memory.NewDemandGuard()
 	release, err := g.Lock(context.Background(), "D-1")
@@ -61,9 +62,17 @@ func TestDemandGuard_AWaiterGivesUpWhenItsContextEnds(t *testing.T) {
 		t.Fatalf("err = %v, want context.DeadlineExceeded", err)
 	}
 	release()
-	next, err := g.Lock(context.Background(), "D-1")
+	if n := g.Keys(); n != 0 {
+		t.Fatalf("%d demand entries left after the holder released and the waiter gave up, want 0", n)
+	}
+	bounded, stop := context.WithTimeout(context.Background(), time.Second)
+	defer stop()
+	next, err := g.Lock(bounded, "D-1")
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("the demand stayed locked: %v", err)
 	}
 	next()
+	if n := g.Keys(); n != 0 {
+		t.Fatalf("%d demand entries left, want 0", n)
+	}
 }

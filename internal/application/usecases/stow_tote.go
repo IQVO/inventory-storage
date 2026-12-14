@@ -138,7 +138,7 @@ func (uc *StowTote) move(ctx context.Context, units []*stock.StockUnit, fromID s
 	if err := saveBinsOrdered(ctx, uc.Locations, from, to); err != nil {
 		return err
 	}
-	for _, u := range units {
+	for _, u := range unitsByID(units) {
 		if err := u.MoveTo(to.ID(), to.EffectiveSite()); err != nil {
 			return err
 		}
