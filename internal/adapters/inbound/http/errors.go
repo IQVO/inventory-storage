@@ -88,7 +88,8 @@ func statusFor(err error) int {
 		errors.Is(err, usecases.ErrLicensePlateTaken),
 		errors.Is(err, container.ErrToteNotPlaced),
 		errors.Is(err, container.ErrToteReserved),
-		errors.Is(err, usecases.ErrAutomatedStorageRequiresContainer):
+		errors.Is(err, usecases.ErrAutomatedStorageRequiresContainer),
+		errors.Is(err, usecases.ErrLocationOutOfService):
 		return http.StatusConflict
 
 	default:
@@ -195,6 +196,7 @@ func problemCatalog() []struct {
 		{container.ErrToteNotPlaced, problemInfo{"tote-not-placed", "Tote is not in a bin; stow it before filling it", classRetryable}},
 		{container.ErrToteReserved, problemInfo{"tote-reserved", "Tote holds reserved stock and cannot be stowed elsewhere", classRetryable}},
 		{usecases.ErrAutomatedStorageRequiresContainer, problemInfo{"automated-storage-requires-container", "An automated storage location holds container stock only", classRetryable}},
+		{usecases.ErrLocationOutOfService, problemInfo{"location-out-of-service", "The location is out of service", classRetryable}},
 	}
 }
 

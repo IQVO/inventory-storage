@@ -136,6 +136,7 @@ question so that no problem type is unclassified. One problem type has one class
 | `invalid-report-query` | 400 | FINAL | Validation of the request's own fields or parameters: a function of the request alone. |
 | `license-plate-taken` | 409 | FINAL | `PUT /totes/{lpn}` on a plate that names a sealed case (`register_tote.go`, `license_plates`, ADR 0054): a plate never changes kind and is never released. |
 | `location-classification-unavailable` | 409 | RETRYABLE | A dependency outage: the facility-layout lookup failed (`stow_stock.go:136`). Nothing committed; the retry can succeed. Answered 409 today and SHOULD be 503 (open point; the status is not changed here). |
+| `location-out-of-service` | 409 | RETRYABLE | A stow, relocation or transfer stow into a bin facility-layout has taken out of service (`out_of_service_guard.go`, ADR 0060): the location returns to service, so the same request then succeeds. |
 | `malformed-request-body` | 400 | FINAL | The body bytes alone (unreadable, NUL, invalid JSON). |
 | `missing-demand-ref` | 400 | FINAL | Validation of the request's own fields or parameters: a function of the request alone. |
 | `negative-quantity` | 422 | FINAL | Validation of the request's own fields or parameters: a function of the request alone. |
