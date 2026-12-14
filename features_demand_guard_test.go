@@ -63,12 +63,12 @@ func (s copyingStock) FindBySKUAtSite(ctx context.Context, sku shared.SKU, site 
 }
 
 // meetingReservations lets the simultaneous-requests step force a meeting:
-// once armed for n requests, the first n reads of a demand wait for each
-// other (at most `patience`) before answering. With the demand lock in
-// place only one request can be at the read at a time, so the first one
-// waits out its patience and the second reads what the first committed;
-// without it both read the same empty demand and both reserve, which the
-// scenario then catches.
+// once armed for n requests, the first n reads of a demand READ first and
+// then wait for each other (at most `patience`) before answering. Without
+// the demand lock both requests have read the empty demand before either
+// commits, so both reserve and the scenario catches it. With the lock only
+// one request can be at the read at a time: the first waits out its
+// patience, commits, and the second reads the first one's reservation.
 type meetingReservations struct {
 	ports.ReservationRepo
 	mu       sync.Mutex
@@ -85,6 +85,7 @@ func (r *meetingReservations) arm(n int) {
 }
 
 func (r *meetingReservations) FindByDemandRef(ctx context.Context, demandRef string) ([]*reservation.Reservation, error) {
+	found, err := r.ReservationRepo.FindByDemandRef(ctx, demandRef)
 	r.mu.Lock()
 	met, waiting := r.met, r.arrived < r.n
 	if waiting {
@@ -100,7 +101,7 @@ func (r *meetingReservations) FindByDemandRef(ctx context.Context, demandRef str
 		case <-time.After(r.patience):
 		}
 	}
-	return r.ReservationRepo.FindByDemandRef(ctx, demandRef)
+	return found, err
 }
 
 // sameMomentIDs holds the reservation ids the simultaneous requests got.
