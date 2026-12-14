@@ -23,7 +23,7 @@ func buildServer(
 	stockRepo, locationRepo, reservationRepo, classificationRepo := a.stock, a.locations, a.reservations, a.classifications
 	publisher, uow := a.publisher, a.uow
 	levels := a.levelEmitter(clock)
-	reserve := &usecases.ReserveStock{Stock: stockRepo, Reservations: reservationRepo, Events: publisher, Clock: clock, Metrics: reservationMetrics, UnitOfWork: uow, Levels: levels, Forward: postgres.NewForwardFaceRepo(a.pool)}
+	reserve := &usecases.ReserveStock{Stock: stockRepo, Reservations: reservationRepo, Events: publisher, Clock: clock, Metrics: reservationMetrics, UnitOfWork: uow, Levels: levels, Forward: postgres.NewForwardFaceRepo(a.pool), Guard: a.demandGuard}
 	// placement applies the hazmat, temperature and segregation rules of a
 	// plain stow to container stows and case breaks.
 	placement := &usecases.StowStock{Stock: stockRepo, Classifications: classificationRepo, LocationLookup: locationLookup, Services: services}

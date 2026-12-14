@@ -186,9 +186,11 @@ The algorithm:
    (`isReplayOf`). When the request names its line (`lineNo`, ADR 0036) the line
    must match too, so two lines of one order with the same SKU and quantity stay
    two reservations; an `ACTIVE` reservation with no line still answers a
-   line-aware retry (no double hold across the deploy). This guard is
-   best-effort: two concurrent first attempts
-   can both pass it (see the code comment in `reserve_stock.go`).
+   line-aware retry (no double hold across the deploy). The whole request
+   runs in one transaction that first takes the demand lock (ADR 0059): this
+   read, its lazy expiry and the commit happen under it, so of two concurrent
+   first attempts the later one reads and returns the earlier one's
+   reservation.
 2. Load every `StockUnit` for the SKU.
 3. Sum `Usable()` across them; if the request exceeds the sum, fail early with
    `ErrInsufficientUsable` — **before** mutating anything.

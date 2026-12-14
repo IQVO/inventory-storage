@@ -151,7 +151,7 @@ func (uc *RelocateStock) apply(ctx context.Context, rel *relocation.Relocation, 
 	if err := uc.saveBins(ctx, from, to); err != nil {
 		return err
 	}
-	for _, unit := range append(out.Touched, out.Destination) {
+	for _, unit := range unitsByID(append(out.Touched, out.Destination)) {
 		if err := uc.Stock.Save(ctx, unit); err != nil {
 			return err
 		}

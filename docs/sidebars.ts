@@ -147,6 +147,7 @@ const sidebars: SidebarsConfig = {
         'adr/0056-bin-level-resync',
         'adr/0057-cycle-count-overage-reconciliation',
         'adr/0058-receiving-holds-become-held-stock',
+        'adr/0059-reservations-of-one-demand-are-serialised',
       ],
     },
   ],

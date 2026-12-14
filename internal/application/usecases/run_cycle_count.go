@@ -3,6 +3,7 @@ package usecases
 import (
 	"context"
 	"math"
+	"sort"
 	"time"
 
 	"github.com/claudioed/inventory-storage/internal/application/ports"
@@ -149,6 +150,11 @@ func locatableUnits(units []*stock.StockUnit) (shared.Quantity, []*stock.StockUn
 // ItemUnlocated event per unit with the portion it contributed to the
 // shortfall.
 func (uc *RunCycleCount) markShortfallUnlocated(ctx context.Context, binID shared.BinId, locatable []*stock.StockUnit, shortfall shared.Quantity, now time.Time) error {
+	type pick struct {
+		unit *stock.StockUnit
+		take shared.Quantity
+	}
+	var picks []pick
 	for _, unit := range locatable {
 		if shortfall.Int() == 0 {
 			break
@@ -157,6 +163,14 @@ func (uc *RunCycleCount) markShortfallUnlocated(ctx context.Context, binID share
 		if !shortfall.GreaterThan(take) {
 			take = shortfall
 		}
+		picks = append(picks, pick{unit, take})
+		shortfall, _ = shortfall.Sub(take)
+	}
+	// The units are chosen in locatable order and written in ascending id
+	// (ADR 0059).
+	sort.SliceStable(picks, func(i, j int) bool { return picks[i].unit.ID() < picks[j].unit.ID() })
+	for _, p := range picks {
+		unit, take := p.unit, p.take
 		unit.MarkUnlocated()
 		if err := uc.Stock.Save(ctx, unit); err != nil {
 			return err
@@ -170,7 +184,6 @@ func (uc *RunCycleCount) markShortfallUnlocated(ctx context.Context, binID share
 		if err := uc.Events.Publish(ctx, shared.NewItemUnlocated(now, unit.ID(), unit.SKU(), binID, take)); err != nil {
 			return err
 		}
-		shortfall, _ = shortfall.Sub(take)
 	}
 	return nil
 }

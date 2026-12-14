@@ -42,16 +42,27 @@ func (uc *ReserveFullCases) Execute(ctx context.Context, cmd ReserveFullCasesCom
 	if cmd.LineNo != nil && !reservation.ValidLineNo(*cmd.LineNo) {
 		return nil, reservation.ErrInvalidLineNo
 	}
+	return uc.Reserve.underDemandLock(ctx, cmd.DemandRef, func(ctx context.Context, r *ReserveStock) (decision, error) {
+		scoped := *uc
+		scoped.Reserve = r
+		return scoped.decide(ctx, cmd)
+	})
+}
+
+// decide answers cmd under the demand lock (ADR 0059): the replayed
+// reservation, or new whole-case allocations (not yet saved).
+func (uc *ReserveFullCases) decide(ctx context.Context, cmd ReserveFullCasesCommand) (decision, error) {
 	if res, err := uc.replay(ctx, cmd); err != nil || res != nil {
-		return res, err
+		return decision{res: res}, err
 	}
+	uc.Reserve.scope.expiryDone()
 	allocations, touched, err := uc.pickCases(ctx, cmd)
 	if err != nil {
-		return nil, err
+		return decision{}, err
 	}
 	id, err := uc.Reserve.Reservations.NextID(ctx)
 	if err != nil {
-		return nil, err
+		return decision{}, err
 	}
 	now := uc.Reserve.Clock.Now()
 	total := shared.Quantity(0)
@@ -60,13 +71,10 @@ func (uc *ReserveFullCases) Execute(ctx context.Context, cmd ReserveFullCasesCom
 	}
 	res, err := reservation.NewForLine(id, cmd.SKU, total, cmd.DemandRef, cmd.LineNo, allocations, now, uc.Reserve.timeout())
 	if err != nil {
-		return nil, err
+		return decision{}, err
 	}
 	res.ForOwner(cmd.OwnerRef)
-	if err := uc.Reserve.commit(ctx, res, touched, now); err != nil {
-		return nil, err
-	}
-	return res, nil
+	return decision{res: res, touched: touched, now: now, fresh: true}, nil
 }
 
 // pickCases chooses cmd.Cases whole cases, oldest container first, without
@@ -113,6 +121,12 @@ func (uc *ReserveFullCases) replay(ctx context.Context, cmd ReserveFullCasesComm
 	if err != nil {
 		return nil, err
 	}
+	return uc.match(ctx, cmd, existing)
+}
+
+// match returns the ACTIVE reservation among existing that cmd would have
+// created: same SKU, owner, line and case count, still made of sealed cases.
+func (uc *ReserveFullCases) match(ctx context.Context, cmd ReserveFullCasesCommand, existing []*reservation.Reservation) (*reservation.Reservation, error) {
 	for _, res := range existing {
 		same := res.Status() == reservation.StatusActive && res.SKU() == cmd.SKU && res.OwnerRef() == cmd.OwnerRef &&
 			len(res.Allocations()) == cmd.Cases && lineMatches(res.LineNo(), cmd.LineNo)
