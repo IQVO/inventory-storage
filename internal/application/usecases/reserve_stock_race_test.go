@@ -39,34 +39,32 @@ func (s copyingStock) FindByID(ctx context.Context, id string) (*stock.StockUnit
 	return copyUnit(u), nil
 }
 
-// racingReservations makes the first `racers` FindByDemandRef calls (the
-// pre-transaction fast path of each request) wait for each other, so every
-// request has passed the fast path before any of them commits.
-type racingReservations struct {
-	ports.ReservationRepo
+// racingGuard makes the first `racers` requests wait for each other at the
+// demand lock, so they all arrive there at the same moment, then delegates.
+type racingGuard struct {
+	ports.DemandGuard
 	mu      sync.Mutex
 	arrived int
 	racers  int
 	gate    chan struct{}
 }
 
-func newRacingReservations(inner ports.ReservationRepo, racers int) *racingReservations {
-	return &racingReservations{ReservationRepo: inner, racers: racers, gate: make(chan struct{})}
+func newRacingGuard(inner ports.DemandGuard, racers int) *racingGuard {
+	return &racingGuard{DemandGuard: inner, racers: racers, gate: make(chan struct{})}
 }
 
-func (r *racingReservations) FindByDemandRef(ctx context.Context, demandRef string) ([]*reservation.Reservation, error) {
-	found, err := r.ReservationRepo.FindByDemandRef(ctx, demandRef)
-	r.mu.Lock()
-	r.arrived++
-	first := r.arrived <= r.racers
-	if r.arrived == r.racers {
-		close(r.gate)
+func (g *racingGuard) Lock(ctx context.Context, demandRef string) (func(), error) {
+	g.mu.Lock()
+	g.arrived++
+	first := g.arrived <= g.racers
+	if g.arrived == g.racers {
+		close(g.gate)
 	}
-	r.mu.Unlock()
+	g.mu.Unlock()
 	if first {
-		<-r.gate
+		<-g.gate
 	}
-	return found, err
+	return g.DemandGuard.Lock(ctx, demandRef)
 }
 
 func raceReserve(t *testing.T, guard ports.DemandGuard, reqs []usecases.ReserveRequest) (env, []*reservation.Reservation) {
@@ -75,8 +73,8 @@ func raceReserve(t *testing.T, guard ports.DemandGuard, reqs []usecases.ReserveR
 	stowUnit(t, e, "SKU-1", "A-1-1", 10, 10)
 	stowUnit(t, e, "SKU-2", "A-1-2", 10, 10)
 	uc := &usecases.ReserveStock{
-		Stock: copyingStock{e.Stock}, Reservations: newRacingReservations(e.Reservations, len(reqs)),
-		Events: e.Events, Clock: e.Clock, Guard: guard,
+		Stock: copyingStock{e.Stock}, Reservations: e.Reservations,
+		Events: e.Events, Clock: e.Clock, Guard: newRacingGuard(guard, len(reqs)),
 	}
 	got := make([]*reservation.Reservation, len(reqs))
 	errs := make([]error, len(reqs))

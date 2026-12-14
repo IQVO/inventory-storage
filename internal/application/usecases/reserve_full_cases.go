@@ -42,16 +42,24 @@ func (uc *ReserveFullCases) Execute(ctx context.Context, cmd ReserveFullCasesCom
 	if cmd.LineNo != nil && !reservation.ValidLineNo(*cmd.LineNo) {
 		return nil, reservation.ErrInvalidLineNo
 	}
+	return uc.Reserve.underDemandLock(ctx, cmd.DemandRef, func(ctx context.Context) (decision, error) {
+		return uc.decide(ctx, cmd)
+	})
+}
+
+// decide answers cmd under the demand lock (ADR 0059): the replayed
+// reservation, or new whole-case allocations (not yet saved).
+func (uc *ReserveFullCases) decide(ctx context.Context, cmd ReserveFullCasesCommand) (decision, error) {
 	if res, err := uc.replay(ctx, cmd); err != nil || res != nil {
-		return res, err
+		return decision{res: res}, err
 	}
 	allocations, touched, err := uc.pickCases(ctx, cmd)
 	if err != nil {
-		return nil, err
+		return decision{}, err
 	}
 	id, err := uc.Reserve.Reservations.NextID(ctx)
 	if err != nil {
-		return nil, err
+		return decision{}, err
 	}
 	now := uc.Reserve.Clock.Now()
 	total := shared.Quantity(0)
@@ -60,12 +68,10 @@ func (uc *ReserveFullCases) Execute(ctx context.Context, cmd ReserveFullCasesCom
 	}
 	res, err := reservation.NewForLine(id, cmd.SKU, total, cmd.DemandRef, cmd.LineNo, allocations, now, uc.Reserve.timeout())
 	if err != nil {
-		return nil, err
+		return decision{}, err
 	}
 	res.ForOwner(cmd.OwnerRef)
-	return uc.Reserve.commit(ctx, res, touched, now, func(ctx context.Context, live []*reservation.Reservation) (*reservation.Reservation, error) {
-		return uc.match(ctx, cmd, live)
-	})
+	return decision{res: res, touched: touched, now: now, fresh: true}, nil
 }
 
 // pickCases chooses cmd.Cases whole cases, oldest container first, without

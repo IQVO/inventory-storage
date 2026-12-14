@@ -20,30 +20,30 @@ import (
 	"github.com/claudioed/inventory-storage/internal/domain/stock"
 )
 
-// gatedReservations makes the first n FindByDemandRef calls (the fast path
-// of n requests) wait for each other, so all n requests have passed the
-// fast path before any of them commits.
-type gatedReservations struct {
-	ports.ReservationRepo
+// gatedGuard makes the first n requests wait for each other before they ask
+// for the demand lock, so all n arrive at it at the same moment.
+type gatedGuard struct {
+	postgres.DemandGuard
 	mu      sync.Mutex
 	arrived int
 	n       int
 	gate    chan struct{}
 }
 
-func (r *gatedReservations) FindByDemandRef(ctx context.Context, ref string) ([]*reservation.Reservation, error) {
-	found, err := r.ReservationRepo.FindByDemandRef(ctx, ref)
-	r.mu.Lock()
-	r.arrived++
-	first := r.arrived <= r.n
-	if r.arrived == r.n {
-		close(r.gate)
+func newGatedGuard(n int) *gatedGuard { return &gatedGuard{n: n, gate: make(chan struct{})} }
+
+func (g *gatedGuard) Lock(ctx context.Context, ref string) (func(), error) {
+	g.mu.Lock()
+	g.arrived++
+	first := g.arrived <= g.n
+	if g.arrived == g.n {
+		close(g.gate)
 	}
-	r.mu.Unlock()
+	g.mu.Unlock()
 	if first {
-		<-r.gate
+		<-g.gate
 	}
-	return found, err
+	return g.DemandGuard.Lock(ctx, ref)
 }
 
 type guardFixture struct {
@@ -125,7 +125,8 @@ func raceN(t *testing.T, uc *usecases.ReserveStock, reqs []usecases.ReserveReque
 func TestPostgres_DemandGuard_EightIdenticalRequests_HoldTheStockOnce(t *testing.T) {
 	const n = 8
 	f := newGuardFixture(t, "IT-GUARD-SKU")
-	uc := f.reserve(&gatedReservations{ReservationRepo: f.res, n: n, gate: make(chan struct{})})
+	uc := f.reserve(f.res)
+	uc.Guard = newGatedGuard(n)
 	sku, _ := shared.NewSKU("IT-GUARD-SKU")
 	reqs := make([]usecases.ReserveRequest, n)
 	for i := range reqs {
@@ -153,7 +154,8 @@ func TestPostgres_DemandGuard_EightIdenticalRequests_HoldTheStockOnce(t *testing
 // serialises the demand, it never merges its lines.
 func TestPostgres_DemandGuard_DistinctLinesOfOneDemand_BothReserve(t *testing.T) {
 	f := newGuardFixture(t, "IT-GUARD-A", "IT-GUARD-B")
-	uc := f.reserve(&gatedReservations{ReservationRepo: f.res, n: 2, gate: make(chan struct{})})
+	uc := f.reserve(f.res)
+	uc.Guard = newGatedGuard(2)
 	a, _ := shared.NewSKU("IT-GUARD-A")
 	b, _ := shared.NewSKU("IT-GUARD-B")
 	one, two := 1, 2
@@ -211,9 +213,9 @@ func TestPostgres_DemandGuard_AWaiterHoldsNoStockRowLock(t *testing.T) {
 	if err := <-holder; err != nil {
 		t.Fatal(err)
 	}
-	// D decided on the row before E moved it, so its save may lose the
-	// optimistic check; what matters is that it was not stuck.
-	if err := <-waiter; err != nil && !errors.Is(err, usecases.ErrConcurrentModification) {
+	// D decides only once it holds the lock, so it reads the row E moved
+	// and reserves on it.
+	if err := <-waiter; err != nil {
 		t.Fatalf("the waiter of D: %v", err)
 	}
 }
