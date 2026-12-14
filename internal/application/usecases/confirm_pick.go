@@ -30,6 +30,11 @@ type ConfirmPick struct {
 }
 
 func (uc *ConfirmPick) Execute(ctx context.Context, reservationID string) error {
+	// Inside a ConfirmPicksForOrder batch every read and write goes through
+	// the batch's ordered writes (ADR 0059).
+	if w, ok := pickWritesFrom(ctx); ok {
+		uc = uc.over(w)
+	}
 	res, err := uc.Reservations.FindByID(ctx, reservationID)
 	if err != nil {
 		return err
@@ -55,17 +60,28 @@ func (uc *ConfirmPick) Execute(ctx context.Context, reservationID string) error 
 	}
 
 	return uc.Levels.Atomically(ctx, uc.UnitOfWork, func(ctx context.Context) error {
+		// The pick's writes are held back and written bins, stock units,
+		// reservation, each in ascending id; inside a batch the batch
+		// writes them (ADR 0059).
+		ctx, w, own := enterPickWrites(ctx)
+		s := uc.over(w)
 		for _, alloc := range allocationsByUnitID(res) {
-			if err := uc.pickFromBin(ctx, alloc.StockUnitID, alloc.Quantity); err != nil {
+			if err := s.pickFromBin(ctx, alloc.StockUnitID, alloc.Quantity); err != nil {
 				return err
 			}
 		}
 
-		if err := uc.Reservations.Save(ctx, res); err != nil {
+		if err := s.Reservations.Save(ctx, res); err != nil {
 			return err
 		}
 
-		return uc.Events.Publish(ctx, shared.NewStockPicked(now, res.ID(), res.SKU(), res.Quantity()))
+		if err := uc.Events.Publish(ctx, shared.NewStockPicked(now, res.ID(), res.SKU(), res.Quantity())); err != nil {
+			return err
+		}
+		if !own {
+			return nil
+		}
+		return w.flush(ctx)
 	})
 }
 

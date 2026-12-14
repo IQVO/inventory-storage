@@ -180,7 +180,15 @@ func (uc *ConfirmPicksForOrder) Execute(ctx context.Context, in PickCompletion) 
 			result.Outcome = PicksDuplicate
 			return nil
 		}
-		return uc.confirm(ctx, in, &result)
+		// Every bin, stock unit and reservation row of the batch is held
+		// back and written once the whole batch is decided, each in
+		// ascending id (ADR 0059); an error writes none of them and rolls
+		// the claim back with the rest.
+		ctx, writes, _ := enterPickWrites(ctx)
+		if err := uc.confirm(ctx, in, &result); err != nil {
+			return err
+		}
+		return writes.flush(ctx)
 	})
 	if err != nil {
 		return ConfirmPicksResult{}, err
@@ -333,7 +341,11 @@ func (uc *ConfirmPicksForOrder) settle(ctx context.Context, res *reservation.Res
 	// resolved here exactly as any other read would (stock returned to usable,
 	// ReservationExpired raised) and then skipped, not confirmed.
 	if res.IsExpired(uc.Clock.Now()) {
-		if _, err := expireIfDue(ctx, uc.UnitOfWork, uc.Levels, uc.Stock, uc.Reservations, uc.Events, uc.Clock, res); err != nil {
+		stock, reservations := uc.Stock, uc.Reservations
+		if w, ok := pickWritesFrom(ctx); ok {
+			stock, reservations = w.stockOver(uc.Stock), w.reservationsOver(uc.Reservations)
+		}
+		if _, err := expireIfDue(ctx, uc.UnitOfWork, uc.Levels, stock, reservations, uc.Events, uc.Clock, res); err != nil {
 			return err
 		}
 		result.Expired++
