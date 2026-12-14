@@ -82,24 +82,29 @@ guard best effort.
 
 ### Lock order
 
-Every stock unit row a transaction of this service writes is written in
-ascending unit id. The writers of reservations, stock rows or the staged
+Every transaction of this service writes its rows by class in one order:
+bin rows, then stock unit rows, then reservation rows, then container and
+tote rows, each class in ascending id (level rows and the outbox last). The
+writers of reservations, bins, stock rows, containers, totes or the staged
 ledger, and the locks each takes, in order:
 
 | Writer (file:line of the ordered write) | Locks, in order |
 |---|---|
 | `ReserveStock` / `ReserveFullCases` (`reserve_ordered_writes.go:79`; one scope; under an Idempotency-Key the key row comes first) | demand lock -> stock unit rows of the expiry AND the draw, ascending unit id (optimistic version) -> reservation rows (expired ones and the new one, ascending id) -> bin level rows in (bin, sku, owner) order -> outbox |
 | `RevokeReservation`, lazy expiry from `GetReservationsByDemandRef` (`reservation_expiry.go:44`) | stock unit rows of the allocations, ascending unit id -> reservation row -> bin level rows -> outbox (no demand lock) |
-| `ConfirmPick` (`confirm_pick.go:66`, written by `confirm_pick_ordered_writes.go:66`) | (its own lazy expiry first, in a scope of its own: stock rows ascending -> reservation row) then one pick scope: bin rows ascending -> stock unit rows ascending -> reservation row -> bin level rows -> outbox |
-| `ConfirmPicksForOrder` (`confirm_picks_for_order.go:187`, flushed at `:191`) | processed-event claim -> order pick counter -> ONE pick scope for the whole batch (every reservation's lazy expiry and pick): bin rows ascending -> stock unit rows ascending (a unit two reservations share written once) -> reservation rows ascending -> bin level rows -> outbox |
+| `ConfirmPick` (`confirm_pick.go:70`, written by `confirm_pick_ordered_writes.go:113`) | (its own lazy expiry first, in a scope of its own: stock rows ascending -> reservation row) then one pick scope: bin rows ascending -> stock unit rows ascending -> reservation row -> the emptied container row of a whole-case pick (`container_unit_exit.go:29`, held back) -> bin level rows -> outbox |
+| `ConfirmPicksForOrder` (`confirm_picks_for_order.go:187`, flushed at `:191`) | processed-event claim -> order pick counter -> ONE pick scope for the whole batch (every reservation's lazy expiry and pick): bin rows ascending -> stock unit rows ascending (a row two reservations share written once) -> reservation rows ascending -> container rows ascending LPN -> bin level rows -> outbox |
 | `GetReservationsByDemandRef` (`get_reservations_by_demand_ref.go:44`, `:57`) | each timed-out reservation expired in a transaction of its own (`expireAllIfDue`), stock rows ascending -> reservation row |
 | `ReleaseTransferAllocation` (`release_transfer_allocation.go:230`) | one reservation: stock unit rows ascending -> reservation row -> ledger -> outbox |
 | `AllocateTransferStock` (`allocate_transfer_stock.go:196`) | stock unit rows ascending unit id -> reservation row -> transfer ledger -> outbox |
 | `RelocateStock` (and the relocation and replenishment task handlers that call it) (`relocate_stock.go:147`) | bins in id order -> stock unit rows ascending unit id -> relocation row -> level rows -> outbox |
-| `StowTote` (`stow_tote.go:141`) | bins in id order -> stock unit rows ascending unit id -> level rows -> outbox |
+| `StowTote` (`stow_tote.go:138`, `:145`, `:82`) | bins in id order -> stock unit rows ascending unit id -> tote row -> level rows -> outbox |
+| `FillTote` (`fill_tote.go:98`, `:108`, `:111`) | bin row -> one stock unit row -> tote row -> level rows -> outbox |
 | `RunCycleCount` shortfall (`run_cycle_count.go:139`) | stock unit rows ascending unit id (the units are chosen in count order, written in id order) -> level rows -> outbox |
-| `BreakCase` (`break_case.go:229`) | the case's unit row, then an INSERT of a new loose unit (a row no other transaction holds) |
-| single-unit writers: `StowStock` (`stow_stock.go:107`), `StowContainer` (`stow_container.go:153`, `:192`), `FillTote` (`fill_tote.go:105`), `StowTransferStock` (`stow_transfer_stock.go:266`) | (staged row, ADR 0058, for the stows that draw it) -> one stock unit row -> level rows -> outbox |
+| `BreakCase` (`break_case.go:223`, `:229`, `:235`) | bins in id order -> the case's unit row, then an INSERT of a new loose unit (a row no other transaction holds) -> container row -> level rows -> outbox |
+| `StowContainer` first stow and restow (`stow_container.go:150`-`:156`, `:189`-`:195`) | bin rows (two in id order on a restow) -> one stock unit row -> container row -> level rows -> outbox |
+| `StowTransferStock` (`stow_transfer_stock.go:245`, each leg at `:275`, `:278`) | staged row (ADR 0058) -> per leg, in ascending bin id: bin row -> an INSERT of a new stock unit -> level rows -> outbox |
+| `StowStock` (`stow_stock.go:104`, `:107`) | (staged row, ADR 0058, when it draws on it) -> bin row -> one stock unit row -> level rows -> outbox |
 | receipt, receiving hold, disposition (ADR 0058) | staged row / held unit row -> outbox; no existing stock unit row |
 | bin level resync (ADR 0056) | level rows only |
 
@@ -130,8 +135,24 @@ Why no cycle exists among these writers:
 - **Reservation rows after stock rows.** Every writer writes its reservation
   rows only after its stock rows.
 - **Bin rows before stock rows.** The writers that write bin rows (stows,
-  relocation, tote stow, confirm-pick) write them before their stock rows,
-  each set in ascending id; a reservation request writes no bin row.
+  relocation, tote stow and fill, transfer stow, case break, confirm-pick)
+  write them before their stock rows, each set in ascending id; a
+  reservation request writes no bin row. A transfer stow places its legs in
+  ascending bin id after checking that every leg fits, so a refusal writes
+  nothing. Pinned by
+  `TestPostgres_StowTransferStockAndRelocateStock_DoNotDeadlock` (legs
+  [higher bin, lower bin] against a relocation between them; placed in
+  request order it ended in `40P01`) and
+  `TestPostgres_ConfirmPicksForOrderAcrossTwoBinsAndARelocation_DoNotDeadlock`
+  (a two-bin batch; with stock rows before bins, or bins descending, it
+  ended in `40P01`).
+- **Container and tote rows after stock and reservation rows.** StowContainer,
+  BreakCase and confirm-pick write a container row after their bin, stock and
+  reservation rows (the pick scope holds back a whole-case pick's emptied
+  container until then); StowTote and FillTote write the tote row after the
+  bin and stock rows. Pinned by `TestPostgres_FillToteAndStowTote_DoNotDeadlock`
+  (with the fill saving the tote before its bin it ended in `40P01`) and
+  `TestConfirmingAWholeCasePick_WritesTheContainerAfterTheReservation`.
 - **Bin level rows last, in one order.** Every writer advances bin level rows
   at the end of its transaction, sorted by (bin, sku, owner).
 - **The staged ledger (ADR 0058).** Its writers lock the staged row first and
@@ -143,7 +164,10 @@ Why no cycle exists among these writers:
 is the only use case that resolves more than one reservation in one
 transaction (besides the reservation scope's own lazy expiry). It writes the
 whole batch through one ordered buffer, so its stock rows are ascending across
-the batch, not per reservation. Pinned by
+the batch, not per reservation; the batch's lazy expiry of a timed-out
+reservation writes through the same buffer
+(`TestPostgres_ConfirmPicksForOrderWithALazyExpiry_DoesNotDeadlock`; written
+straight to the repo it ended in `40P01`). Pinned by
 `TestPostgres_ConfirmPicksForOrderAndAReservationOfAnotherDemand_DoNotDeadlock`
 (two reservations of one order line, the first on the higher unit id, against a
 reservation of another demand drawing on both units; with the batch written
