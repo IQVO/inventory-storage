@@ -1296,7 +1296,6 @@ components:
       summary: A receiving hold asked for more units than were still staged.
       description: >-
         Raised when an inbound-receiving `ReceiptLineHeld` names more Good units than are still staged (received, not yet stowed) for the SKU and owner (ADR 0058). The staged units moved into held stock (`StockHeld`, `held_unit_id`); the shortfall was already stowed (or never staged) and is NOT held, so a person decides what to do with it. `held_unit_id` is absent when nothing was moved. Raised in the same transaction as the consumed message. Kafka key and `subject` are the SKU.
-      x-no-consumer-reason: "pending: receiving-hold shortfall (ADR 0058); exception-management has not declared a consumer yet"
       contentType: application/cloudevents+json
       tags:
         - name: held-stock

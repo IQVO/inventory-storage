@@ -11,9 +11,9 @@ description: "ADR 0059: ReserveStock and ReserveFullCases run each request as on
 
 ## Status
 
-Accepted (2026-12-13). Hardens the replay guard of [ADR 0003](/docs/adr/0003)
-(revocable reservations) and [ADR 0036](/docs/adr/0036) (the line-aware
-replay rule). Safe behind PgBouncer transaction pooling ([ADR 0022](/docs/adr/0022)).
+Accepted (2026-12-13). Hardens the replay guard of [ADR 0003](./0003-revocable-reservations.md)
+(revocable reservations) and [ADR 0036](./0036-per-line-confirm-pick.md) (the line-aware
+replay rule). Safe behind PgBouncer transaction pooling ([ADR 0022](./0022-horizontal-autoscaling-and-pgxpool-tuning.md)).
 
 ## Context
 
@@ -47,7 +47,7 @@ guard best effort.
    stock read, the allocation and the commit (`StockReserved`). A reservation
    is still live at exactly `expiresAt` (the lazy-expiry rule,
    `now.After(expiresAt)`). Under an `Idempotency-Key` request transaction
-   ([ADR 0018](/docs/adr/0018)) the scope joins that transaction and the
+   ([ADR 0018](./0018-idempotency-key-middleware.md)) the scope joins that transaction and the
    demand lock is still its first lock after the key row. Of two requests of
    one demand the second waits for the lock and then reads what the first
    committed: an identical request gets the first one's reservation, a
