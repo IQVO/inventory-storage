@@ -4,7 +4,8 @@
 //
 // Only the reservation-lifecycle events (StockReserved, ReservationRevoked),
 // the transfer replies, the receipt/stow facts (ADR 0030, ADR 0033), the
-// relocation and bin-level feeds (ADR 0039, ADR 0040) and the promoted
+// relocation and bin-level feeds (ADR 0039, ADR 0040), the count-overage
+// decisions (ADR 0057) and the promoted
 // exception facts DiscrepancyDetected, ItemUnlocated and ItemStowed
 // (ADR 0043, consumed by exception-management and returns-processing) are
 // part of the published integration contract (see apis/asyncapi.yaml); the
@@ -119,7 +120,8 @@ func isIntegrationEvent(event shared.DomainEvent) bool {
 		shared.DiscrepancyDetected, shared.ItemUnlocated, shared.ItemStowed,
 		shared.ContainerRegistered, shared.ContainerStowed, shared.CaseBroken, shared.ContainerEmptied,
 		shared.ToteRegistered, shared.ToteFilled, shared.ToteStowed, // carry (Task 9 review)
-		shared.StockHeld, shared.StockReleased, shared.StockDispositioned, shared.StagedHoldShortfall:
+		shared.StockHeld, shared.StockReleased, shared.StockDispositioned, shared.StagedHoldShortfall,
+		shared.CountOverageReconciled, shared.CountOverageRejected:
 		return true
 	default:
 		return false

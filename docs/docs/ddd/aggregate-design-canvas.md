@@ -102,8 +102,8 @@ cycle count that finds stock missing must always be able to say so.
   drew from, in the same transaction.
 - **Cycle-count shortfall.** `RunCycleCount` marks whole units `UNLOCATED`
   until the shortfall is covered, so lost stock stops counting toward usable
-  at once. Overage is not corrected here — it is reported for a separate
-  receiving/audit process.
+  at once. Overage is not corrected here — it is recorded as an OPEN
+  `CountOverage` that `ReconcileCountOverage` approves or rejects (ADR 0057).
 - **Concurrent modification.** A lost version race surfaces as `409`; the
   caller re-fetches and retries.
 
@@ -294,7 +294,7 @@ returns `ErrAlreadyResolved`.
 | R3 | No double-consume: only `ACTIVE` may transition | `Revoke` / `Confirm` / `Expire` → `reservation.ErrAlreadyResolved` | `TestReservation_Revoke_Twice_Rejected`, `TestReservation_Confirm_Twice_Rejected`, `TestReservation_Expire_Twice_Rejected`, `TestConfirmPick_AfterRevoke_Rejected` |
 | R4 | Expires after a timeout; never confirmed late | `IsExpired(now)`; `Confirm` → `reservation.ErrExpired` | `TestReservation_IsExpired`, `TestReservation_Confirm_AfterExpiry_Rejected` |
 | R5 | Must allocate against something | `New` → `reservation.ErrNoAllocations` | `TestNew_RequiresAtLeastOneAllocation` |
-| R6 | One active reservation per (demandRef, SKU, quantity, and line when the request names one) — best effort; an ACTIVE reservation with no line still answers a line-aware retry | `ReserveStock.activeReservationFor` / `isReplayOf` (use case, not DB-enforced) | `reserve_stock_multi_line_test.go`, `reserve_stock_line_test.go` |
+| R6 | One active reservation per (demandRef, SKU, quantity, and line when the request names one); an ACTIVE reservation with no line still answers a line-aware retry; hard under concurrency (one transaction per request, demand lock first, ADR 0059) | `ReserveStock.activeReservationFor` / `isReplayOf` / `commit` (use case + `DemandGuard`, not a DB constraint) | `reserve_stock_multi_line_test.go`, `reserve_stock_line_test.go`, `reserve_stock_race_test.go` |
 | R7 | Empty `demandRef` is rejected | HTTP handler → `400 missing-demand-ref` | `server_test.go` |
 | R8 | `lineNo`, when present, is between 1 and 2147483647 (the 32-bit `line_no` column) | `reservation.ValidLineNo` in `NewForLine` → `reservation.ErrInvalidLineNo`; HTTP handler → `400 invalid-line-no`; TaskCompleted `line_no` outside the range → `ErrMalformedPickCompletion` (dead-lettered); column `INTEGER CHECK (line_no IS NULL OR line_no >= 1)` | `TestNewForLine_RejectsANonPositiveLineNo`, `TestNewForLine_LineNoBoundaryTable`, `TestReserveStock_Endpoint_NonPositiveLineNo_Rejected`, `TestReserveStock_Endpoint_LineNoBoundaryTable` |
 

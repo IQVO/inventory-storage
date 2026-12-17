@@ -1,12 +1,16 @@
 package usecases_test
 
 import (
+	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/claudioed/inventory-storage/internal/application/ports"
 	"github.com/claudioed/inventory-storage/internal/application/usecases"
 	"github.com/claudioed/inventory-storage/internal/domain/container"
+	"github.com/claudioed/inventory-storage/internal/domain/location"
 	"github.com/claudioed/inventory-storage/internal/domain/reservation"
 	"github.com/claudioed/inventory-storage/internal/domain/shared"
 	"github.com/claudioed/inventory-storage/internal/domain/stock"
@@ -269,5 +273,77 @@ func TestBinLevelEventsAreScopedByOwner(t *testing.T) {
 	}
 	if len(levels) != 2 || levels[0].BinID != "S1-A-Z-1-1-1-1" || levels[0].OnHand != 0 || levels[1].OnHand != 12 {
 		t.Fatalf("levels = %+v, want the source bin at 0 then the destination at 12", levels)
+	}
+}
+
+// writeLog records the class of each row a pick saves, in order.
+type writeLog struct{ rows []string }
+
+func (l *writeLog) saw(class string) {
+	if n := len(l.rows); n == 0 || l.rows[n-1] != class {
+		l.rows = append(l.rows, class)
+	}
+}
+
+type loggedStock struct {
+	ports.StockRepo
+	log *writeLog
+}
+
+func (s loggedStock) Save(ctx context.Context, u *stock.StockUnit) error {
+	s.log.saw("stock")
+	return s.StockRepo.Save(ctx, u)
+}
+
+type loggedLocations struct {
+	ports.LocationRepo
+	log *writeLog
+}
+
+func (s loggedLocations) Save(ctx context.Context, b *location.Bin) error {
+	s.log.saw("bin")
+	return s.LocationRepo.Save(ctx, b)
+}
+
+type loggedReservations struct {
+	ports.ReservationRepo
+	log *writeLog
+}
+
+func (s loggedReservations) Save(ctx context.Context, r *reservation.Reservation) error {
+	s.log.saw("reservation")
+	return s.ReservationRepo.Save(ctx, r)
+}
+
+type loggedContainers struct {
+	ports.ContainerRepo
+	log *writeLog
+}
+
+func (s loggedContainers) Save(ctx context.Context, c *container.Container) error {
+	s.log.saw("container")
+	return s.ContainerRepo.Save(ctx, c)
+}
+
+// A whole-case pick writes its rows in the ADR 0059 order: bins, stock
+// units, reservations, then the emptied container, as StowContainer's
+// restow and BreakCase write the container after the bins and units.
+func TestConfirmingAWholeCasePick_WritesTheContainerAfterTheReservation(t *testing.T) {
+	w := threeStowed(t)
+	res, err := w.Cases.Execute(ctx, usecases.ReserveFullCasesCommand{SKU: "SKU-1", Cases: 1, DemandRef: "D-1", OwnerRef: "seller-a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := &writeLog{}
+	confirm := *w.Confirm
+	confirm.Stock = loggedStock{w.Confirm.Stock, log}
+	confirm.Locations = loggedLocations{w.Confirm.Locations, log}
+	confirm.Reservations = loggedReservations{w.Confirm.Reservations, log}
+	confirm.Containers = loggedContainers{w.Confirm.Containers, log}
+	if err := confirm.Execute(ctx, res.ID()); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := strings.Join(log.rows, ","), "bin,stock,reservation,container"; got != want {
+		t.Fatalf("pick wrote %s, want %s", got, want)
 	}
 }

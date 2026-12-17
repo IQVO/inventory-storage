@@ -33,8 +33,11 @@ type locationLookupHandle struct {
 	// locationTypes answers each bin's facility-layout LocationType (ADR
 	// 0054): the kafka mode's event-fed copy, noLocationTypes otherwise.
 	locationTypes ports.BinLocationTypeLookup
-	runDone       chan struct{}
-	close         func()
+	// services answers whether facility-layout has a bin out of service (ADR
+	// 0060): the kafka mode's event-fed copy, noServices otherwise.
+	services ports.BinServiceLookup
+	runDone  chan struct{}
+	close    func()
 }
 
 // noHandlingUnits is the BinHandlingUnitLookup of a configuration without the
@@ -51,6 +54,12 @@ func (noHandlingUnits) HandlingUnit(context.Context, shared.BinId) (container.Ha
 type noLocationTypes struct{}
 
 func (noLocationTypes) LocationType(context.Context, shared.BinId) (string, error) { return "", nil }
+
+// noServices is the BinServiceLookup of a configuration without the facility
+// cache: every bin is in service (ADR 0060, fail open as ADR 0013).
+type noServices struct{}
+
+func (noServices) OutOfService(context.Context, shared.BinId) (bool, error) { return false, nil }
 
 // buildLocationLookup selects the outbound LocationClassificationLookup
 // adapter via LOCATION_LOOKUP_MODE (kafka|http). loadConfig already refused
@@ -82,7 +91,7 @@ func buildLocationLookup(ctx context.Context, mode, facilityLayoutBaseURL string
 		}
 		logger.Info("location classification lookup configured", "mode", "http", "facility_layout_base_url", facilityLayoutBaseURL, "circuit_breaker", "enabled", "retry", "enabled")
 		client := facilitylayout.NewBreakerClient(facilitylayout.NewClient(facilityLayoutBaseURL, nil), recorder)
-		return locationLookupHandle{lookup: client, handlingUnits: noHandlingUnits{}, locationTypes: noLocationTypes{}, close: func() {}}, nil
+		return locationLookupHandle{lookup: client, handlingUnits: noHandlingUnits{}, locationTypes: noLocationTypes{}, services: noServices{}, close: func() {}}, nil
 
 	default:
 		return locationLookupHandle{}, fmt.Errorf("LOCATION_LOOKUP_MODE=%q is not supported (kafka or http)", mode)
@@ -107,7 +116,17 @@ func kafkaLocationLookup(ctx context.Context, brokers []string, logger *slog.Log
 		_ = consumer.Close()
 		return locationLookupHandle{runDone: runDone}, err
 	}
-	return locationLookupHandle{lookup: consumer, handlingUnits: consumer, locationTypes: consumer, runDone: runDone, close: func() { _ = consumer.Close() }}, nil
+	return cacheHandle(consumer, runDone), nil
+}
+
+// cacheHandle is the kafka mode's handle: the one facility cache answers
+// every lookup the use cases read (classification, handling unit, location
+// type and out-of-service state), and closing the handle closes it.
+func cacheHandle(consumer *facilitycache.Consumer, runDone chan struct{}) locationLookupHandle {
+	return locationLookupHandle{
+		lookup: consumer, handlingUnits: consumer, locationTypes: consumer, services: consumer,
+		runDone: runDone, close: func() { _ = consumer.Close() },
+	}
 }
 
 // dialFacilityCache is retried for the same reason the Postgres dials are:

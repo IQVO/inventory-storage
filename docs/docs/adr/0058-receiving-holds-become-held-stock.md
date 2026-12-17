@@ -99,8 +99,8 @@ and `SUSPECT` for this.
   `list_held_stock`, and settled by a disposition.
 - A held unit is never also stowable: only staged units move into a hold, so
   nothing is counted twice. The part of a hold that was already stowed is
-  reported by `StagedHoldShortfall` (with `x-no-consumer-reason` until
-  exception-management declares it) and stays usable until a person acts.
+  reported by `StagedHoldShortfall` (consumed by exception-management, which
+  opens one case per held receipt line) and stays usable until a person acts.
 - **The ledger starts empty.** There is no history to backfill it from, so
   stock received before migration 0045 is not staged: a hold of such a line
   moves nothing and reports the whole quantity as shortfall.
