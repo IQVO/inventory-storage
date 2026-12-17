@@ -41,7 +41,7 @@ import (
 // body of expiry and revocation, which both give a reservation's
 // allocation back to usable stock.
 func releaseAllocations(ctx context.Context, stock ports.StockRepo, levels *BinLevelEmitter, res *reservation.Reservation) error {
-	for _, alloc := range res.Allocations() {
+	for _, alloc := range allocationsByUnitID(res) {
 		unit, err := stock.FindByID(ctx, alloc.StockUnitID)
 		if err != nil {
 			return err

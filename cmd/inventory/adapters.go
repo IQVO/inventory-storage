@@ -69,11 +69,18 @@ type adapterSet struct {
 	// process's meter exists.
 	held        ports.HeldStockRepo
 	heldMetrics ports.HeldStockMetrics
+	// overages backs the CountOverage aggregate (ADR 0057): the surplus a
+	// cycle count found, awaiting a human decision.
+	overages ports.CountOverageRepo
+
 	// staged is the staged stock ledger (ADR 0058): every receipt adds to it,
 	// every stow of received goods draws from it and a receiving hold moves
 	// what is still staged. stagedMetrics counts stow overdraws; set by run().
 	staged        ports.StagedStockRepo
 	stagedMetrics ports.StagedStockMetrics
+	// demandGuard serialises the commits of one demand's reservations
+	// (ADR 0059).
+	demandGuard ports.DemandGuard
 }
 
 // receiveStock builds the one ReceiveStock every receipt path uses, staging
@@ -152,6 +159,13 @@ func buildRepos(ctx context.Context, databaseURL, migrationsDatabaseURL, migrati
 	if err != nil {
 		return adapterSet{}, err
 	}
+	set := postgresRepos(pool)
+	set.close = closeWithSweeper(pool, logger)
+	return set, nil
+}
+
+// postgresRepos is the repository set over pool, without its close.
+func postgresRepos(pool *pgxpool.Pool) adapterSet {
 	stockRepo := postgres.NewStockRepo(pool)
 	return adapterSet{
 		stock:               stockRepo,
@@ -170,13 +184,14 @@ func buildRepos(ctx context.Context, databaseURL, migrationsDatabaseURL, migrati
 		bookings:            postgres.NewReceiptBookingRepo(pool),
 		packaging:           postgres.NewPackagingViewRepo(pool),
 		held:                postgres.NewHeldStockRepo(pool),
+		overages:            postgres.NewCountOverageRepo(pool),
 		staged:              postgres.NewStagedStockRepo(pool),
+		demandGuard:         postgres.NewDemandGuard(),
 		// UnitOfWork brackets every use case's Save(s) + Publish(es) in
 		// one Postgres transaction (ADR 0017).
-		uow:   postgres.NewUnitOfWork(pool),
-		pool:  pool,
-		close: closeWithSweeper(pool, logger),
-	}, nil
+		uow:  postgres.NewUnitOfWork(pool),
+		pool: pool,
+	}
 }
 
 // kafkaPublishers groups the Kafka-side adapters of the outbox path.
