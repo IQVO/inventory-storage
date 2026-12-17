@@ -150,6 +150,9 @@ type Consumer struct {
 	// locationTypes is the event-fed copy of each bin's LocationType
 	// (locationCode -> type). A bin absent from it has none known.
 	locationTypes map[string]string
+	// outOfService is the event-fed out-of-service state of each bin
+	// (ADR 0060). A bin absent from it is in service.
+	outOfService map[string]servicePeriod
 
 	ready   bool
 	readyCh chan struct{}

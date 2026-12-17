@@ -25,7 +25,9 @@ paths:
   short pick), so a reservation must be releasable and re-allocatable
   against a different holding.
 - **Cycle count** — verify a bin's contents; reconcile discrepancies; may
-  flag Unlocated.
+  flag Unlocated. A shortfall is reconciled at once; an overage is recorded
+  as an OPEN **CountOverage** that a human approves (books a loose stock
+  unit) or rejects (ADR 0057).
 - **ProductClassification** — SKU-level master data (independent of any
   bin): a closed set of `HandlingTag`s (`Hazmat`, `Fragile`,
   `TemperatureSensitive`, `Oversized`, `HighValue`) plus a `TemperatureClass`
@@ -104,8 +106,15 @@ the one-shot `republish-product-classifications` backfill re-emits it
    by `POST /reservations/{id}/pick-confirmations` and, for a completed order, by
    `ConfirmPicksForOrder` (use case 9)
 6. `GetUsable(sku)` -> usable-inventory read model
-7. `RunCycleCount(binId, countedQty)` -> reconcile, may raise
-   Discrepancy/Unlocated
+7. `RunCycleCount(binId, countedQty, lines?)` -> reconcile, may raise
+   Discrepancy/Unlocated; an overage is saved as one OPEN `CountOverage` per
+   SKU of the optional breakdown (ADR 0057)
+7b. `ReconcileCountOverage(overageId, APPROVE|REJECT, sku?, note?)` -> ADR 0057:
+   APPROVE books a loose unit in the counted bin (site, capacity, hazmat and
+   segregation as a stow) + `BinStockLevelChanged` COUNT +
+   `CountOverageReconciled`; REJECT books nothing (`CountOverageRejected`);
+   one UnitOfWork; a decided overage is `ErrCountOverageClosed` (409).
+   `ListCountOverages` reads them
 8. `ApplyProductClassification(eventId, sku, handlingTags, temperatureClass?,
    dotHazardClass?, classificationSource, version)` -> the product-master
    consumer's use case (ADR-0034): claims the CloudEvents id in
@@ -163,7 +172,9 @@ the one-shot `republish-product-classifications` backfill re-emits it
   fully `UNLOCATED` (not split into located/lost sub-quantities), publishing
   `ItemUnlocated` per unit touched, kept simple by design. An overage is
   reported as a `DiscrepancyDetected`/`CycleCountCompleted(discrepancy=true)`
-  pair for a separate receiving/audit process to reconcile.
+  pair and recorded as an OPEN `CountOverage` (aggregate in
+  `internal/domain/stock`, table `count_overages`): it is a claim, not stock,
+  until `ReconcileCountOverage` approves it with a SKU (ADR 0057).
 
 ## Reservation expiry is lazy: no background sweeper
 

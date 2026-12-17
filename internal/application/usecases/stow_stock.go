@@ -50,6 +50,9 @@ type StowStock struct {
 	// LocationTypes keeps loose stock out of an AutomatedStorage bin (ADR
 	// 0054). Optional: nil applies no such rule.
 	LocationTypes ports.BinLocationTypeLookup
+	// Services refuses a stow into a bin facility-layout has out of service
+	// (ADR 0060). Optional: nil applies no such rule.
+	Services ports.BinServiceLookup
 	// Staged draws the stowed units from the staged stock ledger, fleet-owned
 	// (ADR 0058). Optional: nil draws nothing.
 	Staged *StagedDraw
@@ -132,6 +135,11 @@ func (uc *StowStock) ExecuteFor(ctx context.Context, sku shared.SKU, owner share
 // including when the lookup itself is unavailable (fail-closed applies
 // only to classified SKUs; see ADR 0009).
 func (uc *StowStock) checkPlacement(ctx context.Context, sku shared.SKU, binID shared.BinId) error {
+	// Every stow into a bin (loose, container, case break, tote) passes
+	// here, so the out-of-service refusal (ADR 0060) applies to all of them.
+	if err := refuseOutOfService(ctx, uc.Services, binID); err != nil {
+		return err
+	}
 	if uc.Classifications == nil || uc.LocationLookup == nil {
 		return nil
 	}

@@ -12,8 +12,8 @@
 #     RevokeReservation, ConfirmPick, or ReserveStock's own idempotency
 #     lookup) after its 30-minute timeout"; the expiry releases the
 #     reserved quantity back to usable.
-#   - apis/openapi.yaml — POST /reservations (reserveStock): "Idempotent
-#     (best-effort) by demandRef ... A demandRef whose only reservation
+#   - apis/openapi.yaml — POST /reservations (reserveStock): "Idempotent by
+#     (demandRef, sku, quantity), and hard per demandRef ... A demandRef whose only reservation
 #     is revoked/confirmed/expired is still treated as a genuine new
 #     attempt" — so a retry after expiry creates a fresh reservation.
 #   - apis/openapi.yaml — Reservation schema, expiresAt: "Timestamp this

@@ -45,6 +45,10 @@ it. The level documents the gating the CALLER applies: these surfaces are unauth
    | MCP | `get_container` | true | L1 | Returns one container by LPN (`GetContainer`): a fact. |
    | MCP | `get_relocation` | true | L1 | Returns one applied relocation (`GetRelocation`): a fact. |
    | MCP | `list_held_stock` | true | L1 | Lists held units, oldest first (`ListHeldStock`); the order is a filter, not a recommendation; dispositions stay REST-only. |
+   | MCP | `list_count_overages` | true | L1 | Lists the surplus cycle counts found, `OPEN` by default (`ListCountOverages`): a fact; added by [ADR 0057](./0057-cycle-count-overage-reconciliation.md). |
+   | MCP | `reconcile_count_overage` | false (destructive) | **L3** | Changes state: an approval books a stock unit and publishes `CountOverageReconciled`, a rejection publishes `CountOverageRejected`; the decision is final (ADR 0057). |
+   | A2A | `list_count_overages` | read | L1 | Same use case as the MCP tool of the same name. |
+   | A2A | `reconcile_count_overage` | write | **L3** | Same use case, outbox and invariants as the MCP write. |
    | MCP | `get_inventory_flow_accuracy_report` (only when `REPORTS_BASE_URL` is set) | true | L1 | Returns report rows from `cmd/inventory-reports`: facts. |
    | MCP | `revoke_reservation` | false (destructive) | **L3** | Changes state: the reservation becomes REVOKED, its quantity returns to usable and `ReservationRevoked` is published through the outbox. |
    | A2A | `check_availability` | read | L1 | Same use case as the MCP tool of the same name. |

@@ -165,6 +165,30 @@ type cycleCountRequest struct {
 	// from an explicit zero count (zero is a valid "empty bin" count;
 	// omitting the count entirely is a client mistake and must 400).
 	CountedQuantity *int64 `json:"countedQuantity"`
+	// Lines is the optional per-SKU breakdown (ADR 0057): it must add up to
+	// countedQuantity, and names the stock of an overage.
+	// An explicit null is a malformed body (the schema does not declare it nullable).
+	Lines countLinesField `json:"lines"`
+}
+
+// countLinesField is the optional breakdown of a cycle count: absent is nil, a
+// JSON null is a malformed body.
+type countLinesField []cycleCountLineRequest
+
+var errCountLinesNotArray = errors.New("lines must be an array")
+
+func (c *countLinesField) UnmarshalJSON(b []byte) error {
+	if bytes.Equal(bytes.TrimSpace(b), []byte("null")) {
+		return errCountLinesNotArray
+	}
+	return json.Unmarshal(b, (*[]cycleCountLineRequest)(c))
+}
+
+type cycleCountLineRequest struct {
+	SKU      string `json:"sku"`
+	OwnerRef string `json:"ownerRef"`
+	// Counted is a pointer so an omitted field is a 400, not a silent zero.
+	Counted *int64 `json:"counted"`
 }
 
 type cycleCountResponse struct {
@@ -172,6 +196,10 @@ type cycleCountResponse struct {
 	CountedQty  int    `json:"countedQuantity"`
 	SystemQty   int    `json:"systemQuantity"`
 	Discrepancy bool   `json:"discrepancy"`
+	// CountID and Overages are present only when an overage count recorded
+	// overages awaiting a decision (ADR 0057).
+	CountID  string                 `json:"countId,omitempty"`
+	Overages []countOverageResponse `json:"overages,omitempty"`
 }
 
 type registerBinRequest struct {

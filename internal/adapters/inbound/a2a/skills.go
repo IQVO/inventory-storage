@@ -56,7 +56,7 @@ func (d Deps) answer(ctx context.Context, ec *a2asrv.ExecutorContext) a2a.Event 
 	if p != nil {
 		return reply(ec, envelope{Problem: p}, p.summary())
 	}
-	if req.Skill != skillCheckAvailability && req.Skill != skillRevokeReservation {
+	if !knownSkill(req.Skill) {
 		// No span: the skill name is caller-controlled, so spanning unknown
 		// names would let an unauthenticated caller mint span names.
 		p = problemUnknownSkill(req.Skill)
@@ -77,10 +77,24 @@ func (d Deps) answer(ctx context.Context, ec *a2asrv.ExecutorContext) a2a.Event 
 
 // run dispatches one validated request to its skill.
 func (d Deps) run(ctx context.Context, req skillRequest) (skillResult, *problem) {
-	if req.Skill == skillCheckAvailability {
+	switch req.Skill {
+	case skillCheckAvailability:
 		return d.checkAvailability(ctx, req.Arguments)
+	case skillListCountOverages:
+		return d.listCountOverages(ctx, req.Arguments)
+	case skillReconcileCountOverage:
+		return d.reconcileCountOverage(ctx, req.Arguments)
 	}
 	return d.revokeReservation(ctx, req.Arguments)
+}
+
+// knownSkill reports whether id is one of the skills of the Agent Card.
+func knownSkill(id string) bool {
+	switch id {
+	case skillCheckAvailability, skillRevokeReservation, skillListCountOverages, skillReconcileCountOverage:
+		return true
+	}
+	return false
 }
 
 // reply builds the agent Message for one skill run: a Data part carrying the

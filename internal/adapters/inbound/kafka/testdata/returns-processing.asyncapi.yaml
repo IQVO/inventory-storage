@@ -16,7 +16,7 @@ info:
     what happens to it (Disposition) and hand restockable units back to
     inventory-storage as a staged line (ADR 0001, ADR 0002).
 
-    **Published.** Three aggregates define seven event types (six are raised
+    **Published.** Three aggregates define nine event types (eight are raised
     by a use case today; `ReturnAuthorizationRejected` is declared and
     encodable but no use case raises it), published to
     `warehouse.returns-processing.events` through a **transactional outbox**:
@@ -27,7 +27,7 @@ info:
     something: inventory-storage consumes it into its staged-receipt use case
     (same shape as its `ReceiptLineReceived` plus `rma_id`, `disposition_id`,
     `site_id`); `UnexpectedReturnReceived` is what exception-management turns
-    into a problem-solve case. Every one of the seven types is ALSO mirrored
+    into a problem-solve case. Every one of the nine types is ALSO mirrored
     on `warehouse.returns-processing.analytics` (dataschema
     `urn:warehouse:returns-processing:analytics:<EventName>:v1`), the stream
     this service's own projector consumes (ADR 0007).
@@ -96,8 +96,8 @@ channels:
       operationId: receiveReturnsProcessingEvents
       summary: Receive RMA, receipt and disposition events.
       description: |
-        Subscribe to the reverse flow of goods: authorizations and their
-        rejections, arrivals and inspection grades, the policy decision per
+        Subscribe to the reverse flow of goods: authorizations, their
+        rejections, their receipt and closure (ADR 0014), arrivals and inspection grades, the policy decision per
         inspected line and, only for a RESTOCK outcome, the staged line
         handed to inventory-storage. Route on the full `type`
         (`com.warehouse.wms.returns-processing.<entity>.<EventName>`).
@@ -107,6 +107,8 @@ channels:
         oneOf:
           - $ref: "#/components/messages/ReturnAuthorized"
           - $ref: "#/components/messages/ReturnAuthorizationRejected"
+          - $ref: "#/components/messages/ReturnAuthorizationReceived"
+          - $ref: "#/components/messages/ReturnAuthorizationClosed"
           - $ref: "#/components/messages/ReturnReceiptOpened"
           - $ref: "#/components/messages/ReturnLineInspected"
           - $ref: "#/components/messages/UnexpectedReturnReceived"
@@ -123,8 +125,8 @@ channels:
       (urn:warehouse:returns-processing:analytics:<EventName>:v1). It is NOT
       an integration contract: the only consumer is this service's
       cmd/returns-projector (fixed group from `ANALYTICS_CONSUMER_GROUP`),
-      which folds five of the seven types into the analytical database (the
-      two authorization twins are acknowledged and ignored); its
+      which folds five of the nine types into the analytical database (the
+      four authorization twins are acknowledged and ignored); its
       deterministic poison goes to
       warehouse.returns-processing.analytics.dlq. Other contexts keep reading
       warehouse.returns-processing.events.
@@ -136,14 +138,17 @@ channels:
         only the dataschema names the analytics stream. The projector folds
         `ReturnReceiptOpened`, `UnexpectedReturnReceived`,
         `ReturnLineInspected`, `DispositionDecided` and `ReturnLineStaged`
-        into the analytical facts; `ReturnAuthorized` and
-        `ReturnAuthorizationRejected` answer no report and are ignored.
+        into the analytical facts; `ReturnAuthorized`, `ReturnAuthorizationRejected`,
+        `ReturnAuthorizationReceived` and `ReturnAuthorizationClosed` answer no
+        report and are ignored.
       tags:
         - name: analytics
       message:
         oneOf:
           - $ref: "#/components/messages/ReturnAuthorizedAnalytics"
           - $ref: "#/components/messages/ReturnAuthorizationRejectedAnalytics"
+          - $ref: "#/components/messages/ReturnAuthorizationReceivedAnalytics"
+          - $ref: "#/components/messages/ReturnAuthorizationClosedAnalytics"
           - $ref: "#/components/messages/ReturnReceiptOpenedAnalytics"
           - $ref: "#/components/messages/ReturnLineInspectedAnalytics"
           - $ref: "#/components/messages/UnexpectedReturnReceivedAnalytics"
@@ -295,6 +300,76 @@ components:
               quantity: 1
               rejection_code: "LINE_NOT_MANIFESTED"
               rejected_at: "2026-10-21T09:31:00Z"
+
+    ReturnAuthorizationReceived:
+      x-no-consumer-reason: "returns ledger fact with no fleet consumer; its analytics twin is read only by this service's own projector (ADR 0007); consumed on demand"
+      name: ReturnAuthorizationReceived
+      title: Return authorization received
+      summary: "The goods of an authorized return arrived; the RMA moved AUTHORIZED to RECEIVED."
+      description: |
+        `type` = `com.warehouse.wms.returns-processing.returnauthorization.ReturnAuthorizationReceived`;
+        subject and key = the rmaId. Raised when a receipt opened against the RMA names it on a MATCHED line (ADR 0014); `received_at` is the receipt's `opened_at`. An RMA that was not AUTHORIZED, or that no local RMA backs (a network advice id), raises nothing.
+        Additive (ADR 0014): no existing message or field changed.
+      contentType: application/cloudevents+json
+      tags:
+        - name: returnauthorization
+      payload:
+        $ref: "#/components/schemas/ReturnAuthorizationReceivedEvent"
+      examples:
+        - name: received
+          summary: The goods of an authorized return arrived; the RMA moved AUTHORIZED to RECEIVED.
+          payload:
+            specversion: "1.0"
+            id: "2d4f6a8c-0e1b-4d3a-9c5e-7f8a9b0c1d2e"
+            source: "/warehouse/returns-processing"
+            type: "com.warehouse.wms.returns-processing.returnauthorization.ReturnAuthorizationReceived"
+            subject: "rma-6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b90"
+            time: "2026-10-22T10:00:00Z"
+            datacontenttype: "application/json"
+            dataschema: "urn:warehouse:returns-processing:events:ReturnAuthorizationReceived:v1"
+            data:
+              rma_id: "rma-6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b90"
+              order_id: "ord-7c9e2f1a"
+              line_no: 2
+              sku: "SKU-2"
+              quantity: 1
+              site_id: "site-1"
+              received_at: "2026-10-22T10:00:00Z"
+
+    ReturnAuthorizationClosed:
+      x-no-consumer-reason: "returns ledger fact with no fleet consumer; its analytics twin is read only by this service's own projector (ADR 0007); consumed on demand"
+      name: ReturnAuthorizationClosed
+      title: Return authorization closed
+      summary: "Every matched line of the receipt that carried the goods is dispositioned; the RMA moved RECEIVED to CLOSED (terminal)."
+      description: |
+        `type` = `com.warehouse.wms.returns-processing.returnauthorization.ReturnAuthorizationClosed`;
+        subject and key = the rmaId. Raised when the last MATCHED line of the receipt naming a RECEIVED RMA is graded (ADR 0014). Quantities are not summed against the RMA: a short return still closes. Closing frees the order line for a new RMA.
+        Additive (ADR 0014): no existing message or field changed.
+      contentType: application/cloudevents+json
+      tags:
+        - name: returnauthorization
+      payload:
+        $ref: "#/components/schemas/ReturnAuthorizationClosedEvent"
+      examples:
+        - name: closed
+          summary: Every matched line of the receipt that carried the goods is dispositioned; the RMA moved RECEIVED to CLOSED (terminal).
+          payload:
+            specversion: "1.0"
+            id: "3e5a7b9d-1f2c-4e4b-8d6f-8a9b0c1d2e3f"
+            source: "/warehouse/returns-processing"
+            type: "com.warehouse.wms.returns-processing.returnauthorization.ReturnAuthorizationClosed"
+            subject: "rma-6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b90"
+            time: "2026-10-22T10:07:00Z"
+            datacontenttype: "application/json"
+            dataschema: "urn:warehouse:returns-processing:events:ReturnAuthorizationClosed:v1"
+            data:
+              rma_id: "rma-6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b90"
+              order_id: "ord-7c9e2f1a"
+              line_no: 2
+              sku: "SKU-2"
+              quantity: 1
+              site_id: "site-1"
+              closed_at: "2026-10-22T10:07:00Z"
 
     ReturnReceiptOpened:
       x-no-consumer-reason: "returns ledger fact with no fleet consumer; its analytics twin is read only by this service's own projector (ADR 0007); consumed on demand"
@@ -551,6 +626,68 @@ components:
               quantity: 1
               rejection_code: "LINE_NOT_MANIFESTED"
               rejected_at: "2026-10-21T09:31:00Z"
+
+    ReturnAuthorizationReceivedAnalytics:
+      name: ReturnAuthorizationReceived
+      title: Return authorization received (analytics twin)
+      summary: The analytics-stream twin of ReturnAuthorizationReceived (ADR 0007).
+      description: "Same `type`, `id`, `subject`, key and payload as the integration message; `dataschema` = `urn:warehouse:returns-processing:analytics:ReturnAuthorizationReceived:v1`. Consumed only by cmd/returns-projector, which ignores it."
+      contentType: application/cloudevents+json
+      tags:
+        - name: analytics
+      payload:
+        $ref: "#/components/schemas/ReturnAuthorizationReceivedEvent"
+      examples:
+        - name: received
+          summary: The analytics twin of the received example above.
+          payload:
+            specversion: "1.0"
+            id: "2d4f6a8c-0e1b-4d3a-9c5e-7f8a9b0c1d2e"
+            source: "/warehouse/returns-processing"
+            type: "com.warehouse.wms.returns-processing.returnauthorization.ReturnAuthorizationReceived"
+            subject: "rma-6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b90"
+            time: "2026-10-22T10:00:00Z"
+            datacontenttype: "application/json"
+            dataschema: "urn:warehouse:returns-processing:analytics:ReturnAuthorizationReceived:v1"
+            data:
+              rma_id: "rma-6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b90"
+              order_id: "ord-7c9e2f1a"
+              line_no: 2
+              sku: "SKU-2"
+              quantity: 1
+              site_id: "site-1"
+              received_at: "2026-10-22T10:00:00Z"
+
+    ReturnAuthorizationClosedAnalytics:
+      name: ReturnAuthorizationClosed
+      title: Return authorization closed (analytics twin)
+      summary: The analytics-stream twin of ReturnAuthorizationClosed (ADR 0007).
+      description: "Same `type`, `id`, `subject`, key and payload as the integration message; `dataschema` = `urn:warehouse:returns-processing:analytics:ReturnAuthorizationClosed:v1`. Consumed only by cmd/returns-projector, which ignores it."
+      contentType: application/cloudevents+json
+      tags:
+        - name: analytics
+      payload:
+        $ref: "#/components/schemas/ReturnAuthorizationClosedEvent"
+      examples:
+        - name: closed
+          summary: The analytics twin of the closed example above.
+          payload:
+            specversion: "1.0"
+            id: "3e5a7b9d-1f2c-4e4b-8d6f-8a9b0c1d2e3f"
+            source: "/warehouse/returns-processing"
+            type: "com.warehouse.wms.returns-processing.returnauthorization.ReturnAuthorizationClosed"
+            subject: "rma-6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b90"
+            time: "2026-10-22T10:07:00Z"
+            datacontenttype: "application/json"
+            dataschema: "urn:warehouse:returns-processing:analytics:ReturnAuthorizationClosed:v1"
+            data:
+              rma_id: "rma-6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b90"
+              order_id: "ord-7c9e2f1a"
+              line_no: 2
+              sku: "SKU-2"
+              quantity: 1
+              site_id: "site-1"
+              closed_at: "2026-10-22T10:07:00Z"
 
     ReturnReceiptOpenedAnalytics:
       name: ReturnReceiptOpened
@@ -907,6 +1044,40 @@ components:
                 quantity: { type: integer, minimum: 1 }
                 rejection_code: { type: string, enum: [LINE_NOT_MANIFESTED, RETURN_WINDOW_EXPIRED, OPEN_RMA_EXISTS, QUANTITY_EXCEEDS_POLICY] }
                 rejected_at: { type: string, format: date-time }
+
+    ReturnAuthorizationReceivedEvent:
+      allOf:
+        - $ref: "#/components/schemas/CloudEventEnvelope"
+        - type: object
+          properties:
+            data:
+              type: object
+              required: [rma_id, order_id, line_no, sku, quantity, site_id, received_at]
+              properties:
+                rma_id: { type: string }
+                order_id: { type: string }
+                line_no: { type: integer, minimum: 1 }
+                sku: { type: string }
+                quantity: { type: integer, minimum: 1 }
+                site_id: { type: string }
+                received_at: { type: string, format: date-time }
+
+    ReturnAuthorizationClosedEvent:
+      allOf:
+        - $ref: "#/components/schemas/CloudEventEnvelope"
+        - type: object
+          properties:
+            data:
+              type: object
+              required: [rma_id, order_id, line_no, sku, quantity, site_id, closed_at]
+              properties:
+                rma_id: { type: string }
+                order_id: { type: string }
+                line_no: { type: integer, minimum: 1 }
+                sku: { type: string }
+                quantity: { type: integer, minimum: 1 }
+                site_id: { type: string }
+                closed_at: { type: string, format: date-time }
 
     ReceiptLineData:
       type: object

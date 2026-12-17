@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"time"
 
 	"github.com/claudioed/inventory-storage/internal/application/ports"
@@ -55,6 +56,9 @@ type StowTransferStock struct {
 	// LocationTypes keeps loose stock out of an AutomatedStorage bin (ADR
 	// 0054). Optional: nil applies no such rule.
 	LocationTypes ports.BinLocationTypeLookup
+	// Services refuses a stow into a bin facility-layout has out of service
+	// (ADR 0060). Optional: nil applies no such rule.
+	Services ports.BinServiceLookup
 }
 
 // StowBin is one requested destination placement: bin_id plus the
@@ -206,6 +210,9 @@ func (uc *StowTransferStock) loadStowLegs(ctx context.Context, receipt *transfer
 		if err := refuseLooseInto(ctx, uc.LocationTypes, req.BinID); err != nil {
 			return nil, err
 		}
+		if err := refuseOutOfService(ctx, uc.Services, req.BinID); err != nil {
+			return nil, err
+		}
 		if !bin.IsAtSite(receipt.DestinationSiteID()) {
 			return nil, fmt.Errorf("%w: bin %q is not in destination site %q's custody", ErrBinWrongSite, req.BinID, receipt.DestinationSiteID())
 		}
@@ -228,13 +235,27 @@ func (uc *StowTransferStock) stow(ctx context.Context, receipt *transfer.Receipt
 	}
 
 	now := uc.Clock.Now()
-	stowLegs := make([]transfer.StowLeg, 0, len(legs))
+	// Every leg must fit its bin before any is written.
 	for _, leg := range legs {
-		placed, err := uc.placeLeg(ctx, receipt, leg)
+		if err := leg.bin.Occupy(leg.qty); err != nil {
+			return err
+		}
+	}
+	// The legs are placed in ascending bin id (ADR 0059 lock order: bin
+	// rows ascending, as relocation and every other multi-bin writer take
+	// them) and recorded in request order.
+	order := make([]int, len(legs))
+	for i := range order {
+		order[i] = i
+	}
+	sort.SliceStable(order, func(i, j int) bool { return legs[order[i]].bin.ID() < legs[order[j]].bin.ID() })
+	stowLegs := make([]transfer.StowLeg, len(legs))
+	for _, i := range order {
+		placed, err := uc.placeLeg(ctx, receipt, legs[i])
 		if err != nil {
 			return err
 		}
-		stowLegs = append(stowLegs, placed)
+		stowLegs[i] = placed
 	}
 
 	if err := receipt.MarkStowed(stowLegs, now); err != nil {
@@ -246,12 +267,9 @@ func (uc *StowTransferStock) stow(ctx context.Context, receipt *transfer.Receipt
 	return uc.publishStowed(ctx, now, receipt, stowLegs)
 }
 
-// placeLeg occupies the bin, creates the destination-site StockUnit and
-// persists both, returning the recorded stow leg.
+// placeLeg creates the destination-site StockUnit in the (already
+// occupied) bin and persists both, returning the recorded stow leg.
 func (uc *StowTransferStock) placeLeg(ctx context.Context, receipt *transfer.Receipt, leg stowBinLeg) (transfer.StowLeg, error) {
-	if err := leg.bin.Occupy(leg.qty); err != nil {
-		return transfer.StowLeg{}, err
-	}
 	id, err := uc.Stock.NextID(ctx)
 	if err != nil {
 		return transfer.StowLeg{}, err

@@ -39,6 +39,13 @@ type ReserveStock struct {
 	// 0050). Optional: nil means no forward face is known, every bin is a
 	// reserve bin and only the deterministic tie-breakers order the draw.
 	Forward ports.ForwardFaceReader
+	// Guard serialises the requests of one demandRef: each runs as one
+	// scope that takes the demand lock first (ADR 0059). Optional: nil means
+	// not serialised.
+	Guard ports.DemandGuard
+
+	// scope is set on the copy a reservation scope runs on (scoped).
+	scope *scopeWrites
 }
 
 func (uc *ReserveStock) Execute(ctx context.Context, sku shared.SKU, qty shared.Quantity, demandRef string) (*reservation.Reservation, error) {
@@ -74,40 +81,42 @@ func (uc *ReserveStock) ExecuteFor(ctx context.Context, req ReserveRequest) (*re
 		return nil, err
 	}
 
+	return uc.underDemandLock(ctx, req.DemandRef, func(ctx context.Context, r *ReserveStock) (decision, error) {
+		return r.decide(ctx, req)
+	})
+}
+
+// decide answers req under the demand lock: the ACTIVE reservation it
+// replays, or a new reservation drawn on the SKU's stock (not yet saved).
+func (uc *ReserveStock) decide(ctx context.Context, req ReserveRequest) (decision, error) {
 	res, err := uc.activeReservationFor(ctx, req)
-	if err != nil {
-		return nil, err
+	if err != nil || res != nil {
+		return decision{res: res}, err
 	}
-	if res != nil {
-		return res, nil
-	}
+	uc.scope.expiryDone()
 
 	units, err := uc.Stock.FindBySKU(ctx, req.SKU)
 	if err != nil {
-		return nil, err
+		return decision{}, err
 	}
 
 	allocations, touched, err := uc.allocate(ctx, req.SKU, units, req.Quantity, req.OwnerRef)
 	if err != nil {
-		return nil, err
+		return decision{}, err
 	}
 
 	id, err := uc.Reservations.NextID(ctx)
 	if err != nil {
-		return nil, err
+		return decision{}, err
 	}
 
 	now := uc.Clock.Now()
 	res, err = reservation.NewForLine(id, req.SKU, req.Quantity, req.DemandRef, req.LineNo, allocations, now, uc.timeout())
 	if err != nil {
-		return nil, err
+		return decision{}, err
 	}
 	res.ForOwner(req.OwnerRef)
-
-	if err := uc.commit(ctx, res, touched, now); err != nil {
-		return nil, err
-	}
-	return res, nil
+	return decision{res: res, touched: touched, now: now, fresh: true}, nil
 }
 
 func (uc *ReserveStock) timeout() time.Duration {
@@ -117,34 +126,26 @@ func (uc *ReserveStock) timeout() time.Duration {
 	return uc.Timeout
 }
 
-// commit persists a freshly decided reservation: every mutated StockUnit
-// save, the Reservation save AND the event publish run inside ONE UnitOfWork
-// scope (the audit's atomicity fix): a failure after the first stock
-// decrement rolls back all of them, so a half-drawn reservation can never
-// survive. Atomicity therefore does not depend on an outer transaction (e.g.
-// the HTTP idempotency middleware's) already being on ctx.
+// commit persists a freshly decided reservation inside the request's one
+// scope (underDemandLock): every mutated StockUnit save, the Reservation save
+// AND the event publish commit together (the audit's atomicity fix): a
+// failure after the first stock decrement rolls back all of them, so a
+// half-drawn reservation can never survive. Atomicity therefore does not
+// depend on an outer transaction (e.g. the HTTP idempotency middleware's)
+// already being on ctx.
 func (uc *ReserveStock) commit(ctx context.Context, res *reservation.Reservation, touched []*stock.StockUnit, now time.Time) error {
-	err := uc.Levels.Atomically(ctx, uc.UnitOfWork, func(ctx context.Context) error {
-		for _, unit := range touched {
-			if err := uc.Stock.Save(ctx, unit); err != nil {
-				return err
-			}
-			if err := uc.Levels.TrackFor(ctx, shared.BinLevelReserve, unit.BinID(), res.SKU(), unit.OwnerRef()); err != nil {
-				return err
-			}
-		}
-		if err := uc.Reservations.Save(ctx, res); err != nil {
+	for _, unit := range touched {
+		if err := uc.Stock.Save(ctx, unit); err != nil {
 			return err
 		}
-		return uc.Events.Publish(ctx, shared.NewStockReserved(now, res.ID(), res.SKU(), res.Quantity(), res.DemandRef()))
-	})
-	if err != nil {
+		if err := uc.Levels.TrackFor(ctx, shared.BinLevelReserve, unit.BinID(), res.SKU(), unit.OwnerRef()); err != nil {
+			return err
+		}
+	}
+	if err := uc.Reservations.Save(ctx, res); err != nil {
 		return err
 	}
-	if uc.Metrics != nil {
-		uc.Metrics.ReservationCreated(ctx)
-	}
-	return nil
+	return uc.Events.Publish(ctx, shared.NewStockReserved(now, res.ID(), res.SKU(), res.Quantity(), res.DemandRef()))
 }
 
 // validateReserveInput rejects a reserve request that can never succeed, before
@@ -174,11 +175,11 @@ func validateReserveInput(qty shared.Quantity, lineNo *int) error {
 // once it's revoked/confirmed/expired, a new demandRef call is a genuine new
 // reservation attempt, not a retry.
 //
-// This is a best-effort, not a hard uniqueness guarantee: two concurrent
-// first-attempts for the same demandRef racing this check could still both
-// pass it before either has saved. Closing that window would need a DB-level
-// constraint; see REST_AUDIT.md's idempotency notes for the accepted scope
-// here. It returns nil when no ACTIVE reservation remains for demandRef.
+// The guarantee is per demandRef and hard: this read, its lazy expiry and
+// the commit run under the demand lock in one scope (ADR 0059), so of two
+// concurrent first attempts the later one reads the earlier one's committed
+// reservation here and returns it. It returns nil when no ACTIVE
+// reservation remains for demandRef.
 func (uc *ReserveStock) activeReservationFor(ctx context.Context, req ReserveRequest) (*reservation.Reservation, error) {
 	existing, err := uc.Reservations.FindByDemandRef(ctx, req.DemandRef)
 	if err != nil {
