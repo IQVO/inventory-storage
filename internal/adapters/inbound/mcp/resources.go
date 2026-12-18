@@ -59,7 +59,10 @@ func (d Deps) registerResources(server *mcp.Server) {
 // URI comes from a client and is untrusted, so a URI that does not match the
 // template shape is rejected rather than silently mishandled.
 func parseUsableURI(uri string) (string, error) {
-	if !strings.HasPrefix(uri, usableResourceScheme) || !strings.HasSuffix(uri, usableResourceSuffix) {
+	// The length check matters: "inventory://usable" starts with the scheme and ends with the suffix
+	// (they share the slash), and without it parsed as the SKU "usable".
+	if len(uri) < len(usableResourceScheme)+len(usableResourceSuffix) ||
+		!strings.HasPrefix(uri, usableResourceScheme) || !strings.HasSuffix(uri, usableResourceSuffix) {
 		return "", fmt.Errorf("unrecognized resource uri %q: want inventory://<sku>/usable", uri)
 	}
 	sku := strings.TrimSuffix(strings.TrimPrefix(uri, usableResourceScheme), usableResourceSuffix)
