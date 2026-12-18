@@ -1,12 +1,13 @@
 package a2a
 
 import (
+	"bytes"
 	"encoding/json"
 	"testing"
 )
 
 // FuzzDecodeStrict: any document either decodes into a skill request or is rejected; a
-// document that is accepted is exactly one JSON value (trailing data is never accepted).
+// document that is accepted is exactly one JSON value (trailing data is never accepted), or empty.
 func FuzzDecodeStrict(f *testing.F) {
 	for _, s := range []string{``, `{}`, `{"skill":"x","arguments":{}}`, `{"skill":"x"} {}`, `{"nope":1}`, `[1]`, `null`, `{"skill":`} {
 		f.Add([]byte(s))
@@ -16,13 +17,10 @@ func FuzzDecodeStrict(f *testing.F) {
 		if err := decodeStrict(raw, &req); err != nil {
 			return
 		}
-		if len(raw) > 0 && !json.Valid(raw) {
-			// an all-whitespace document decodes as {}; anything else must be valid JSON
-			for _, b := range raw {
-				if b != ' ' && b != '\t' && b != '\n' && b != '\r' {
-					t.Fatalf("decodeStrict accepted invalid JSON %q", raw)
-				}
-			}
+		// Documented: an absent document (nothing but whitespace, as bytes.TrimSpace sees it) decodes
+		// as the empty object. Anything else that is accepted must be valid JSON.
+		if !json.Valid(raw) && len(bytes.TrimSpace(raw)) != 0 {
+			t.Fatalf("decodeStrict accepted invalid JSON %q", raw)
 		}
 	})
 }
