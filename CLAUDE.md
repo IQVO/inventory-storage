@@ -33,7 +33,7 @@ make check-fast   # harness quick gate; run before saying "done"
 make check-all    # before pushing: check + 90% coverage + arch-test + bdd
 make integration  # needs Docker (testcontainers boots its own Postgres/Kafka), not in check/check-all
 make vuln         # govulncheck: after touching go.mod/go.sum (blocking CI job)
-make mutation     # fast gremlins subset (blocking in CI); mutation-full is scheduled only
+make mutation     # gremlins per MUTATION_FAST_PKG package (stock, reservation, container, location, transfer, relocation; CI mutation-fast); mutation-full is scheduled only
 ```
 
 Hooks are per-clone and may not be installed: run `make check` proactively.
