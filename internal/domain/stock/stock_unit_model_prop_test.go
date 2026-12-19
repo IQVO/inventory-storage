@@ -70,9 +70,15 @@ var (
 // positive draws a command quantity of at least 1: the use cases refuse 0 before the
 // aggregate sees it (Observation O1 in PBT.md). anyQty also draws 0, for the commands
 // that document ErrZeroQuantity.
-func positive(t *rapid.T, label string) int { return rapid.IntRange(1, 30).Draw(t, label) }
+// edge is the boundary the command is judged against (usable, reserved); both generators
+// draw it, and one past it, often, so emptying a unit and over-asking by one are common.
+func positive(t *rapid.T, label string, edge int) int {
+	return rapid.OneOf(rapid.IntRange(1, 30), rapid.SampledFrom([]int{max(1, edge), edge + 1})).Draw(t, label)
+}
 
-func anyQty(t *rapid.T, label string) int { return rapid.IntRange(0, 30).Draw(t, label) }
+func anyQty(t *rapid.T, label string, edge int) int {
+	return rapid.OneOf(rapid.IntRange(0, 30), rapid.SampledFrom([]int{edge, edge + 1})).Draw(t, label)
+}
 
 // expect checks one command's error against the model's prediction: a refused command
 // must carry the documented error, a predicted success must succeed and is then applied
@@ -93,7 +99,7 @@ func (h *unitHarness) expect(t *rapid.T, name string, got, want error, apply fun
 }
 
 func (h *unitHarness) reserve(t *rapid.T) {
-	q := positive(t, "q")
+	q := positive(t, "q", h.m.usable())
 	h.expect(t, "reserve", h.u.Reserve(shared.Quantity(q)), h.m.reserveErr(q), func() { h.m.applyReserve(q) })
 }
 
@@ -102,7 +108,7 @@ func (h *unitHarness) drawOwner(t *rapid.T) shared.OwnerRef {
 }
 
 func (h *unitHarness) reserveFor(t *rapid.T) {
-	owner, q := h.drawOwner(t), positive(t, "q")
+	owner, q := h.drawOwner(t), positive(t, "q", h.m.usable())
 	want := h.m.reserveErr(q)
 	if owner != h.m.owner {
 		want = shared.ErrOwnerMismatch
@@ -133,7 +139,7 @@ func (h *unitHarness) reserveWhole(t *rapid.T) {
 }
 
 func (h *unitHarness) release(t *rapid.T) {
-	q := positive(t, "q")
+	q := positive(t, "q", h.m.reserved)
 	var want error
 	if q > h.m.reserved {
 		want = ErrInsufficientReserved
@@ -149,7 +155,7 @@ func (h *unitHarness) release(t *rapid.T) {
 // pick: a pick takes reserved eaches off the shelf. It does not look at the state, so a
 // reserved quantity on an UNLOCATED unit is still pickable (Observation O2 in PBT.md).
 func (h *unitHarness) pick(t *rapid.T) {
-	q := positive(t, "q")
+	q := positive(t, "q", h.m.reserved)
 	var want error
 	if q > h.m.reserved {
 		want = ErrInsufficientReserved
@@ -165,7 +171,7 @@ func (h *unitHarness) pick(t *rapid.T) {
 }
 
 func (h *unitHarness) relocateOut(t *rapid.T) {
-	q := anyQty(t, "q")
+	q := anyQty(t, "q", h.m.usable())
 	want := h.m.reserveErr(q)
 	if q == 0 {
 		want = shared.ErrZeroQuantity
@@ -179,7 +185,7 @@ func (h *unitHarness) relocateOut(t *rapid.T) {
 }
 
 func (h *unitHarness) add(t *rapid.T) {
-	q := anyQty(t, "q")
+	q := anyQty(t, "q", 0)
 	var want error
 	switch {
 	case q == 0:

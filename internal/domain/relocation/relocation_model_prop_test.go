@@ -70,6 +70,18 @@ func (h *relocationHarness) plan(from shared.BinId, qty int) ([]Leg, bool) {
 	return legs, qty == 0
 }
 
+// drawableUsable is what a relocation out of bin could take at most: the boundary value
+// that, with a bin whose recorded occupancy lags its units, reaches the source-short path.
+func (h *relocationHarness) drawableUsable(bin shared.BinId) int {
+	n := 0
+	for _, u := range h.mUnits {
+		if u.bin == bin && u.drawable {
+			n += u.usable()
+		}
+	}
+	return n
+}
+
 func (h *relocationHarness) predict(from, to shared.BinId, qty int) ([]Leg, error) {
 	legs, enough := h.plan(from, qty)
 	switch {
@@ -95,7 +107,7 @@ func (h *relocationHarness) newRelocation(t *rapid.T, from shared.BinId, qty int
 
 func (h *relocationHarness) relocate(t *rapid.T) {
 	from := rapid.SampledFrom([]shared.BinId{fromCode, toCode}).Draw(t, "from")
-	qty := rapid.IntRange(1, 25).Draw(t, "qty")
+	qty := rapid.OneOf(rapid.IntRange(1, 25), rapid.Just(max(1, h.drawableUsable(from)))).Draw(t, "qty")
 	r := h.newRelocation(t, from, qty)
 	want, wantErr := h.predict(from, h.other(from), qty)
 	destID := fmt.Sprintf("dest-%d", h.seq)
@@ -253,7 +265,7 @@ func newRelocationHarness(t *rapid.T) *relocationHarness {
 		h.addUnit(t, fmt.Sprintf("u%d", i), rapid.SampledFrom([]shared.BinId{fromCode, toCode}).Draw(t, "unitBin"))
 	}
 	for _, id := range []shared.BinId{fromCode, toCode} {
-		h.mOcc[id] = max(0, h.mOcc[id]+rapid.IntRange(-3, 1).Draw(t, "occSlack"))
+		h.mOcc[id] = max(0, h.mOcc[id]+rapid.IntRange(-4, 1).Draw(t, "occSlack"))
 		h.mCap[id] = h.mOcc[id] + rapid.IntRange(0, 15).Draw(t, "free")
 		h.bins[id] = location.RehydrateBinAtSite(id, shared.Quantity(h.mCap[id]), shared.Quantity(h.mOcc[id]), "WH1", 1)
 	}
