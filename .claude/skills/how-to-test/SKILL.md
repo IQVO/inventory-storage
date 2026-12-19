@@ -77,8 +77,8 @@ edge case, but don't chase the mutant on the unreachable side.
 ## Diagnosing a `mutation-fast` CI failure: diff against develop, don't chase every LIVED line
 
 ```bash
-gremlins unleash ./internal/domain          # on your branch
-git stash && git checkout origin/develop -- . && gremlins unleash ./internal/domain   # baseline
+gremlins unleash ./internal/domain/<pkg>    # on your branch: the MUTATION_FAST_PKG package mutation-fast failed on
+git stash && git checkout origin/develop -- . && gremlins unleash ./internal/domain/<pkg>   # baseline
 ```
 
 Only entries NEW on your branch are your regression. Most repos in this
