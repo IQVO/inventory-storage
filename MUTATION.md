@@ -51,3 +51,38 @@ see below); the final run above reflects the fix.
 
 No mutants were left unaddressed as "equivalent" or "not worth chasing" —
 every mutant in this run now has a killing test.
+
+## Mutation on every PR: one gremlins run per class-A package (wave 2)
+
+The `mutation-fast` CI job and `make mutation` now loop over every domain package that holds a
+stateful aggregate (class A in `PBT.md` "Model-based coverage"), one `gremlins unleash <pkg>` each, so a
+weak package cannot hide behind a strong one:
+
+```sh
+for p in ./internal/domain/stock ./internal/domain/reservation ./internal/domain/container \
+         ./internal/domain/location ./internal/domain/transfer ./internal/domain/relocation; do
+  gremlins unleash "$p" || exit 1
+done
+```
+
+Thresholds are unchanged (`.gremlins.yaml`: efficacy 99, mutant-coverage 99, plain numbers). The job
+timeout went from 15 to 30 minutes. The class-B/D packages (`allocation`, `packaging`, `product`,
+`shared`) stay in the weekly exhaustive `mutation` job (`./internal/domain`).
+
+Measured locally with gremlins v0.6.0 and the repo's `.gremlins.yaml`, private `GOCACHE`,
+`go clean -testcache` before each run. "Before" = `origin/develop` (wave 1), "after" = this branch with the
+model-based tests.
+
+| Package | Before: killed / lived / not covered, efficacy, mutant coverage | After |
+|---|---|---|
+| `internal/domain/stock` | 90 / 0 / 0, 100.00%, 100.00% | 90 / 0 / 0, 100.00%, 100.00% |
+| `internal/domain/reservation` | 12 / 0 / 0, 100.00%, 100.00% | 12 / 0 / 0, 100.00%, 100.00% |
+| `internal/domain/container` | 39 / 0 / 0, 100.00%, 100.00% | 39 / 0 / 0, 100.00%, 100.00% |
+| `internal/domain/location` | 19 / 0 / 0, 100.00%, 100.00% | 19 / 0 / 0, 100.00%, 100.00% |
+| `internal/domain/transfer` | 46 / 0 / 0, 100.00%, 100.00% | 46 / 0 / 0, 100.00%, 100.00% |
+| `internal/domain/relocation` | 32 / 0 / 0, 100.00%, 100.00% | 32 / 0 / 0, 100.00%, 100.00% |
+
+Every package already met the gate, so none had to be left out of the loop and no equivalent mutant is
+listed. gremlins' operator set is small (boundary, negation, arithmetic, increment); the model tests were
+additionally checked against 28 hand mutations of guards gremlins does not generate (a dropped clause, a
+widened set, a reversed sort, a skipped rollback), each one caught (see `PBT.md`).

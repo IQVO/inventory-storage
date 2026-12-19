@@ -18,9 +18,10 @@ COVERAGE_OUT       := coverage.out
 COVERAGE_PKGS      := ./internal/domain/...,./internal/application/...
 COVERAGE_THRESHOLD := 90
 
-# The fast mutation subset — kept in sync with the `mutation-fast` CI job.
+# The PR mutation set — every class-A (stateful aggregate) domain package, see
+# PBT.md "Model-based coverage". Kept in sync with the `mutation-fast` CI job loop.
 # Thresholds/workers/timeout live in .gremlins.yaml so both use identical settings.
-MUTATION_FAST_PKG  := ./internal/domain/stock
+MUTATION_FAST_PKG  := ./internal/domain/stock ./internal/domain/reservation ./internal/domain/container ./internal/domain/location ./internal/domain/transfer ./internal/domain/relocation
 # The exhaustive scheduled run — kept in sync with the `mutation` CI job.
 MUTATION_FULL_PKG  := ./internal/domain
 
@@ -48,7 +49,7 @@ help:
 	@echo "                  DATABASE_URL and KAFKA_BROKERS, see the script header; needs st: pip install"
 	@echo "                  'schemathesis==4.28.0')"
 	@echo "  arch-test      go test ./internal/architecture/... -v — hexagonal fitness"
-	@echo "  mutation       gremlins on $(MUTATION_FAST_PKG) — the fast blocking subset"
+	@echo "  mutation       gremlins per class-A domain package (the PR gate, mutation-fast)"
 	@echo "  mutation-full  gremlins on $(MUTATION_FULL_PKG) — the exhaustive scheduled run"
 	@echo "  vuln           govulncheck ./... — supply-chain / stdlib CVE sensor"
 	@echo "  prop           property tests (rapid) at 1000 checks per property"
@@ -129,7 +130,7 @@ mutation:
 		echo "  go install github.com/go-gremlins/gremlins/cmd/gremlins@$(GREMLINS_VERSION)"; \
 		exit 1; \
 	fi
-	$(GREMLINS) unleash $(MUTATION_FAST_PKG)
+	@for p in $(MUTATION_FAST_PKG); do echo "gremlins unleash $$p"; $(GREMLINS) unleash "$$p" || exit 1; done
 
 mutation-full:
 	@if ! command -v $(GREMLINS) >/dev/null 2>&1; then \

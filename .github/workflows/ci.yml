@@ -255,9 +255,9 @@ jobs:
 
   # Fast, BLOCKING mutation subset: runs on every push/PR so a drop in test
   # quality (tests that execute but stop asserting) is caught immediately.
-  # Subset = ./internal/domain/stock, the StockUnit aggregate: the richest
-  # behavioural core in the domain (15 of the 41 domain mutants) and it
-  # completes in ~1 minute. Thresholds/workers/timeout come from .gremlins.yaml,
+  # Subset = every package holding a stateful aggregate (class A in PBT.md:
+  # stock, reservation, container, location, transfer, relocation), each with
+  # its own gremlins run. Thresholds/workers/timeout come from .gremlins.yaml,
   # so this job, the scheduled `mutation` job below and `make mutation` all
   # agree. The exhaustive run stays in the `mutation` job.
   # ============================================================
@@ -265,7 +265,7 @@ jobs:
   # ============================================================
   mutation-fast:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
@@ -273,8 +273,16 @@ jobs:
           go-version-file: go.mod
       - name: Install gremlins
         run: go install github.com/go-gremlins/gremlins/cmd/gremlins@v0.6.0
-      - name: Mutation testing (fast subset — StockUnit aggregate)
-        run: gremlins unleash ./internal/domain/stock
+      # Every class-A (stateful aggregate) domain package, one gremlins run each so a
+      # weak package cannot hide behind a strong one. Same list as `make mutation`;
+      # thresholds come from .gremlins.yaml. See PBT.md "Model-based coverage".
+      - name: Mutation testing (every stateful aggregate package)
+        run: |
+          for p in ./internal/domain/stock ./internal/domain/reservation ./internal/domain/container ./internal/domain/location ./internal/domain/transfer ./internal/domain/relocation; do
+            echo "::group::gremlins unleash $p"
+            gremlins unleash "$p" || exit 1
+            echo "::endgroup::"
+          done
 
   mutation:
     runs-on: ubuntu-latest
