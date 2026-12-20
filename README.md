@@ -825,7 +825,7 @@ locally, before you commit. `make help` lists them all.
 make check        # fast pre-commit loop: fmt-check, vet, build, lint, test (-race)
 make check-all    # before pushing: check + coverage gate (90%), arch-test, bdd
 make vuln         # govulncheck ./... — known CVEs in deps and the Go stdlib
-make mutation     # fast gremlins subset (blocks in CI); mutation-full = exhaustive
+make mutation     # gremlins per MUTATION_FAST_PKG package (blocks in CI as mutation-fast); mutation-full = exhaustive
 make integration  # needs Docker: Postgres and Kafka tests boot their own containers (testcontainers)
 ```
 
