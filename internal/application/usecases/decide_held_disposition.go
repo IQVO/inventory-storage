@@ -59,10 +59,13 @@ func (uc *DecideHeldDisposition) Execute(ctx context.Context, cmd DecideHeldDisp
 		if err := held.Decide(cmd.Disposition, cmd.Reason, now); err != nil {
 			return err
 		}
-		if err := uc.Held.Save(ctx, held); err != nil {
+		// The events and the RELEASE restage run before the save: a restage
+		// the staged ledger refuses (stock.ErrStagedQuantityOverflow) leaves
+		// the unit HELD even without a transaction.
+		if err := uc.publish(ctx, held, cmd.Disposition, now); err != nil {
 			return err
 		}
-		return uc.publish(ctx, held, cmd.Disposition, now)
+		return uc.Held.Save(ctx, held)
 	})
 	if err != nil {
 		return nil, err
@@ -84,7 +87,7 @@ func (uc *DecideHeldDisposition) publish(ctx context.Context, h *stock.HeldUnit,
 	if err := uc.Events.Publish(ctx, shared.NewStockReleased(now, h.ID(), h.SKU(), h.Quantity(), h.ReceiptID(), h.ASNNumber(), h.LineNo())); err != nil {
 		return err
 	}
-	_, err := uc.Receive.Execute(ctx, h.SKU(), h.Quantity())
+	_, err := uc.Receive.ExecuteFor(ctx, h.SKU(), h.OwnerRef(), h.Quantity())
 	return err
 }
 

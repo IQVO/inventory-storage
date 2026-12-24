@@ -69,6 +69,11 @@ type world struct {
 	// applyClassification is the product-master consumer's use case, driven
 	// directly by the "product-master has classified" Given step.
 	applyClassification *usecases.ApplyProductClassification
+	// sameMoment holds the answers of simultaneous requests (ADR 0059);
+	// meeting is POST /reservations' read of a demand, which that step arms
+	// so the requests meet there.
+	sameMoment *sameMomentIDs
+	meeting    *meetingReservations
 
 	status  int
 	body    []byte
@@ -86,6 +91,11 @@ type world struct {
 	// held is the held-stock repository behind GET /held-stock and the
 	// disposition POST (features_held_test.go).
 	held *memory.HeldStockRepo
+	// receivingHold books ReceiptLineHeld (features_held_test.go), built lazily.
+	receivingHold *usecases.HoldInboundReceiptLine
+	// staged is the staged stock ledger every receipt, stow and receiving
+	// hold of the world shares (ADR 0058).
+	staged *memory.StagedStockRepo
 
 	// rules holds the relocation wiring and the raw-input consumer steps of
 	// the documentation-derived scenarios (features_rules_test.go).
@@ -93,6 +103,13 @@ type world struct {
 
 	// totes holds the tote wiring (features_totes_test.go, ADR 0054).
 	totes toteWorld
+	// services is the out-of-service copy every REST stow reads (ADR 0060).
+	services *memory.BinServices
+
+	// resync holds the bin level resync state (features_resync_test.go, ADR 0056).
+	resync resyncState
+	// overage holds the count-overage wiring (features_overage_test.go, ADR 0057).
+	overage overageWorld
 }
 
 // start builds the composition root the way cmd/inventory does, but with the
@@ -101,14 +118,17 @@ func (w *world) start() {
 	stockRepo := memory.NewStockRepo()
 	locationRepo := memory.NewLocationRepo()
 	reservationRepo := memory.NewReservationRepo()
+	w.meeting = &meetingReservations{ReservationRepo: reservationRepo}
 	classificationRepo := memory.NewProductClassificationRepo()
 	publisher := events.NewBufferedPublisher()
 	clock := memory.NewFixedClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	w.staged = memory.NewStagedStockRepo()
 
 	s := &inboundhttp.Server{
-		ReceiveStock:               &usecases.ReceiveStock{Events: publisher, Clock: clock},
-		StowStock:                  &usecases.StowStock{Stock: stockRepo, Locations: locationRepo, Events: publisher, Clock: clock},
-		ReserveStock:               &usecases.ReserveStock{Stock: stockRepo, Reservations: reservationRepo, Events: publisher, Clock: clock},
+		ReceiveStock: &usecases.ReceiveStock{Events: publisher, Clock: clock, Staged: w.staged},
+		StowStock: &usecases.StowStock{Stock: stockRepo, Locations: locationRepo, Events: publisher, Clock: clock,
+			Staged: &usecases.StagedDraw{Repo: w.staged}},
+		ReserveStock:               &usecases.ReserveStock{Stock: copyingStock{stockRepo}, Reservations: w.meeting, Events: publisher, Clock: clock, Guard: memory.NewDemandGuard()},
 		RevokeReservation:          &usecases.RevokeReservation{Stock: stockRepo, Reservations: reservationRepo, Events: publisher, Clock: clock},
 		ConfirmPick:                &usecases.ConfirmPick{Stock: stockRepo, Locations: locationRepo, Reservations: reservationRepo, Events: publisher, Clock: clock},
 		GetUsable:                  &usecases.GetUsable{Stock: stockRepo},
@@ -130,6 +150,8 @@ func (w *world) start() {
 	w.wireContainers(s, reservationRepo)
 	w.wireRules(s)
 	w.wireTotes(s)
+	w.wireOutOfService(s)
+	w.wireOverages(s)
 	w.status = 0
 	w.body = nil
 	w.headers = nil
@@ -748,5 +770,9 @@ func InitializeScenario(sc *godog.ScenarioContext) {
 	w.registerTransferSagaSteps(sc)
 	w.registerRuleSteps(sc)
 	w.registerToteSteps(sc)
+	w.registerOutOfServiceSteps(sc)
 	w.registerToteFieldSteps(sc)
+	w.registerResyncSteps(sc)
+	w.registerDemandGuardSteps(sc)
+	w.registerOverageSteps(sc)
 }

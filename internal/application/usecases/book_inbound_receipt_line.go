@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 
 	"github.com/claudioed/inventory-storage/internal/application/ports"
 	"github.com/claudioed/inventory-storage/internal/domain/shared"
@@ -71,7 +72,7 @@ const (
 // stockReceiver is the existing ReceiveStock use case; satisfied by
 // *ReceiveStock, so its rules are not duplicated.
 type stockReceiver interface {
-	Execute(ctx context.Context, sku shared.SKU, qty shared.Quantity) (StagedReceipt, error)
+	ExecuteFor(ctx context.Context, sku shared.SKU, owner shared.OwnerRef, qty shared.Quantity) (StagedReceipt, error)
 }
 
 // stockHolder is the HoldStock use case.
@@ -131,12 +132,21 @@ func (uc *BookInboundReceiptLine) Execute(ctx context.Context, l InboundReceiptL
 			outcome = LineHeld
 			return uc.hold(ctx, l, sku, owner, qty)
 		}
-		if _, err := uc.Receive.Execute(ctx, sku, qty); err != nil {
+		if _, err := uc.Receive.ExecuteFor(ctx, sku, owner, qty); err != nil {
 			return err
 		}
 		outcome = LineBooked
 		return uc.recordBooking(ctx, l, sku, owner, qty)
 	})
+	if errors.Is(err, stock.ErrStagedQuantityOverflow) {
+		// Deterministic: a redelivery would be refused the same way. The
+		// claim rolled back with the line; it is counted and reported as
+		// malformed so the consumer commits past it (ADR 0058).
+		if uc.Metrics != nil {
+			uc.Metrics.InboundReceiptUnits(ctx, ports.InboundReceiptOutcomeStagedOverflow, qty.Int())
+		}
+		return "", fmt.Errorf("%w: %w", ErrMalformedInboundReceiptLine, err)
+	}
 	if err != nil {
 		return "", err
 	}
@@ -208,6 +218,11 @@ func (l InboundReceiptLine) validate() (shared.SKU, shared.Quantity, shared.Owne
 	qty, err := shared.NewPositiveQuantity(l.Quantity)
 	if err != nil {
 		return "", 0, "", err
+	}
+	if l.Quantity > math.MaxInt32 {
+		// held_stock.quantity and receipt_line_bookings.booked_eaches are
+		// INTEGER: such a line could never be booked, so it is malformed.
+		return "", 0, "", errors.New("a receipt line quantity must not exceed 2147483647")
 	}
 	if l.Condition != InboundConditionGood && l.Condition != InboundConditionDamaged {
 		return "", 0, "", fmt.Errorf("unknown condition %q", l.Condition)

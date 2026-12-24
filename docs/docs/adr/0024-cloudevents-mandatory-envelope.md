@@ -109,6 +109,9 @@ Entity segments are the ones already catalogued in `apis/asyncapi.yaml`:
 | `warehouse.inventory.events` | `com.warehouse.wms.inventory-storage.stock.StockHeld` (ADR 0052) | held unit id |
 | `warehouse.inventory.events` | `com.warehouse.wms.inventory-storage.stock.StockReleased` (ADR 0052) | held unit id |
 | `warehouse.inventory.events` | `com.warehouse.wms.inventory-storage.stock.StockDispositioned` (ADR 0052) | held unit id |
+| `warehouse.inventory.events` | `com.warehouse.wms.inventory-storage.bin.CountOverageReconciled` (ADR 0057) | bin id |
+| `warehouse.inventory.events` | `com.warehouse.wms.inventory-storage.bin.CountOverageRejected` (ADR 0057) | bin id |
+| `warehouse.inventory.events` | `com.warehouse.wms.inventory-storage.stock.StagedHoldShortfall` (ADR 0058) | SKU |
 | `warehouse.inventory.analytics` | `com.warehouse.wms.inventory-storage.stock.StockReceived` | SKU |
 | `warehouse.inventory.analytics` | `com.warehouse.wms.inventory-storage.stock.ItemStowed` | SKU |
 | `warehouse.inventory.analytics` | `com.warehouse.wms.inventory-storage.stock.ItemUnlocated` | stock unit id |
@@ -150,6 +153,8 @@ product-master ADR 0003 stage E.
    - `com.warehouse.wms.facility-layout.locationslot.LocationSlotRegistered`
    - `com.warehouse.wms.facility-layout.locationslot.LocationSlotHandlingUnitDeclared` (ADR 0047)
    - `com.warehouse.wms.facility-layout.locationslot.LocationSlotDecommissioned`
+   - `com.warehouse.wms.facility-layout.locationslot.LocationSlotTakenOutOfService` (ADR 0060)
+   - `com.warehouse.wms.facility-layout.locationslot.LocationSlotReturnedToService` (ADR 0060)
    - `com.warehouse.wms.facility-layout.zone.ZoneRegistered`
    - `com.warehouse.wms.product-master.product.ProductClassified` (topic
      `warehouse.product-master.events`, source `/warehouse/product-master`;
@@ -175,6 +180,8 @@ These strings must be byte-identical on both sides:
 com.warehouse.wms.facility-layout.locationslot.LocationSlotRegistered       -> inventory-storage
 com.warehouse.wms.facility-layout.locationslot.LocationSlotHandlingUnitDeclared  -> inventory-storage
 com.warehouse.wms.facility-layout.locationslot.LocationSlotDecommissioned   -> inventory-storage
+com.warehouse.wms.facility-layout.locationslot.LocationSlotTakenOutOfService -> inventory-storage (ADR 0060)
+com.warehouse.wms.facility-layout.locationslot.LocationSlotReturnedToService -> inventory-storage (ADR 0060)
 com.warehouse.wms.facility-layout.zone.ZoneRegistered                       -> inventory-storage
 com.warehouse.wms.product-master.product.ProductClassified                  -> inventory-storage (ADR 0034)
 com.warehouse.wms.inbound-receiving.receipt.ReceiptLineReceived             -> inventory-storage (ADR 0037)

@@ -20,7 +20,7 @@ each edge behaves when the other side fails, as implemented here.
 
 | Upstream | Protocol and contract | Switch here | When it fails |
 | --- | --- | --- | --- |
-| facility-layout | Kafka `warehouse.facility.events` (`ZoneRegistered`, `LocationSlotRegistered`, `LocationSlotHandlingUnitDeclared`, `LocationSlotDecommissioned`) → in-process location cache | `LOCATION_LOOKUP_MODE=kafka` | Startup blocks up to 60 s for the replay and fails if it does not finish; malformed facts go to `warehouse.facility.events.dlq`; an empty cache answers `Known=false` (stow allowed, fail-open). |
+| facility-layout | Kafka `warehouse.facility.events` (`ZoneRegistered`, `LocationSlotRegistered`, `LocationSlotHandlingUnitDeclared`, `LocationSlotDecommissioned`, `LocationSlotTakenOutOfService`, `LocationSlotReturnedToService`) → in-process location cache | `LOCATION_LOOKUP_MODE=kafka` | Startup blocks up to 60 s for the replay and fails if it does not finish; malformed facts go to `warehouse.facility.events.dlq`; an empty cache answers `Known=false` (stow allowed, fail-open). |
 | facility-layout | REST `GET /locations/{locationCode}/classification` | `LOCATION_LOOKUP_MODE=http` + `FACILITY_LAYOUT_BASE_URL` | 3 attempts per call inside a circuit breaker; an open breaker falls back to permissive (fail-open); a plain error blocks only hazmat / temperature-sensitive SKUs (`409 location-classification-unavailable`). |
 | product-master | Kafka `warehouse.product-master.events`: `ProductClassified` → `product_classifications`; `ProductPackLevelDeclared` / `ProductPackLevelRetired` → `pack_levels` (the local packaging view, [ADR 0046](/docs/adr/0046)) | `PRODUCT_MASTER_CONSUMER_GROUP` (mandatory) | Transient errors retry the same message without limit; poison is logged and skipped. While the consumer is behind, stows use the last local copy (or none). |
 | slotting-optimization | Kafka `warehouse.slotting-optimization.events`, `SlotPlanApproved` → `forward_pick_face_plans` / `forward_pick_faces` (the forward-slot map `ReserveStock` draws from first, [ADR 0050](/docs/adr/0050)) | `SLOT_PLAN_CONSUMER_GROUP` (optional, default `inventory-storage-slot-plan`) | Same retry rule; a plan older than the held one is a no-op; no synchronous call to slotting-optimization at reservation time. Until the first plan is consumed no SKU has a forward face and the draw order falls back to smaller usable first, bin id, stock unit id. |
@@ -87,6 +87,8 @@ strings ([ADR-0024](../adr/0024-cloudevents-mandatory-envelope.md)):
 - `com.warehouse.wms.facility-layout.locationslot.LocationSlotRegistered`
 - `com.warehouse.wms.facility-layout.locationslot.LocationSlotHandlingUnitDeclared` (the bin handling unit, ADR 0047)
 - `com.warehouse.wms.facility-layout.locationslot.LocationSlotDecommissioned`
+- `com.warehouse.wms.facility-layout.locationslot.LocationSlotTakenOutOfService` (the bin takes no new stock, ADR 0060)
+- `com.warehouse.wms.facility-layout.locationslot.LocationSlotReturnedToService` (ADR 0060)
 
 Any other type is ignored; a message that is not a valid CloudEvent (e.g. the
 retired flat envelope) is dead-lettered to `warehouse.facility.events.dlq`

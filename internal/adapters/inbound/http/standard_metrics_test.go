@@ -5,12 +5,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"go.opentelemetry.io/otel"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
 	inboundhttp "github.com/claudioed/inventory-storage/internal/adapters/inbound/http"
+	"github.com/claudioed/inventory-storage/internal/analytics/report"
 )
 
 // collectedMetricNames installs a manual-reader MeterProvider globally for
@@ -44,14 +46,28 @@ func collectedMetricNames(t *testing.T) func() map[string]bool {
 // ADR-0016 Tier 1: every HTTP server in the fleet emits
 // http.server.request.duration via otelchimetric. The reports router
 // previously registered otelchi (traces) only.
+// lagStore is the smallest report.ReportStore this wiring needs: the
+// freshness route only reads the lag.
+type lagStore struct{}
+
+func (lagStore) Query(context.Context, report.ReportQuery) (report.FlowAccuracyReport, error) {
+	return report.FlowAccuracyReport{}, nil
+}
+
+func (lagStore) FreshnessLag(context.Context) (time.Duration, error) {
+	return 90 * time.Second, nil
+}
+
 func TestReportsRouter_EmitsStandardHTTPServerMetrics(t *testing.T) {
 	collect := collectedMetricNames(t)
-	router := inboundhttp.NewReportsRouter(&inboundhttp.ReportsHandlers{}, nil, "inventory-storage-reports")
+	router := inboundhttp.NewReportsRouter(&inboundhttp.ReportsHandlers{Store: lagStore{}}, nil, "inventory-storage-reports")
 
+	// A real report route, not the probe: /healthz is excluded from the RED
+	// histogram, so the wiring is pinned on a route that is recorded.
 	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/reports/flow-accuracy/freshness", nil))
 	if rec.Code != http.StatusOK {
-		t.Fatalf("GET /healthz = %d, want 200", rec.Code)
+		t.Fatalf("GET /reports/flow-accuracy/freshness = %d, want 200", rec.Code)
 	}
 
 	names := collect()

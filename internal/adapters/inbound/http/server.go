@@ -49,6 +49,11 @@ type Server struct {
 	// RequireIdempotencyKey.
 	ListHeldStock         *usecases.ListHeldStock
 	DecideHeldDisposition *usecases.DecideHeldDisposition
+	// ListCountOverages and ReconcileCountOverage back the count-overage
+	// endpoints (ADR 0057): the list read, and the decision POST behind
+	// RequireIdempotencyKey.
+	ListCountOverages     *usecases.ListCountOverages
+	ReconcileCountOverage *usecases.ReconcileCountOverage
 	// StowContainer, BreakCase, GetContainer and ListBinContainers back the
 	// container endpoints (ADR 0045); ReserveFullCases serves POST
 	// /reservations when the body asks for whole cases.
@@ -98,6 +103,11 @@ const DefaultServiceName = "inventory-storage"
 // (comma-separated) for other environments.
 const defaultCORSAllowedOrigins = "http://localhost:5173,http://localhost:5182"
 
+// healthzPath is the kubelet's liveness probe path. The routers below exclude
+// it from otelchi spans and the otelchimetric RED histogram: probes fire every
+// few seconds per pod and would otherwise dominate traces and dashboards.
+const healthzPath = "/healthz"
+
 // NewRouter builds the chi router for every endpoint in CLAUDE.md's REST API.
 // A nil logger defaults to slog.Default(); an empty serviceName defaults to
 // DefaultServiceName.
@@ -133,10 +143,24 @@ func NewRouter(s *Server, logger *slog.Logger, serviceName string, opts ...Route
 	// Idempotency-Key reservation) or Postgres text parameter sees it.
 	r.Use(rejectNUL)
 	r.Use(middleware.RequestID)
-	r.Use(otelchi.Middleware(serviceName, otelchi.WithChiRoutes(r)))
+	// Probe endpoints (/healthz) fire every few seconds per pod; excluding them
+	// from otelchi spans and the otelchimetric RED histogram keeps dashboards and
+	// traces free of health-check noise.
+	r.Use(otelchi.Middleware(serviceName, otelchi.WithChiRoutes(r),
+		otelchi.WithFilter(func(r *http.Request) bool { return r.URL.Path != healthzPath })))
 	// Emits http.server.request.duration (seconds) per OTel HTTP semantic
 	// conventions; no hand-rolled histogram needed.
-	r.Use(otelchimetric.NewServerRequestDuration(metricCfg))
+	requestDuration := otelchimetric.NewServerRequestDuration(metricCfg)
+	r.Use(func(next http.Handler) http.Handler {
+		instrumented := requestDuration(next)
+		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			if req.URL.Path == healthzPath {
+				next.ServeHTTP(w, req)
+				return
+			}
+			instrumented.ServeHTTP(w, req)
+		})
+	})
 	r.Use(RequestLogger(logger))
 	r.Use(middleware.Recoverer)
 	// Allows browser SPAs on a different origin (e.g. the warehouse-console
@@ -204,13 +228,25 @@ func NewRouter(s *Server, logger *slog.Logger, serviceName string, opts ...Route
 	post.Post("/totes/{lpn:[A-Za-z0-9._-]+}/stowages", s.handleStowTote)
 	r.Get("/bins/{binId}/totes", s.handleListBinTotes)
 
+	s.mountDecisionRoutes(r, post)
+
+	return r
+}
+
+// mountDecisionRoutes registers the routes that settle a waiting aggregate:
+// held stock (ADR 0052) and cycle-count overages (ADR 0057).
+func (s *Server) mountDecisionRoutes(r, post chi.Router) {
 	// Held stock and disposition (ADR 0052): the Damaged units of an inbound
 	// receipt wait here, never usable, until a disposition settles them.
 	r.Get("/held-stock", s.handleListHeldStock)
 	r.Get("/held-stock/{id}", s.handleGetHeldUnit)
 	post.Post("/held-stock/{id}/dispositions", s.handlePostDisposition)
 
-	return r
+	// Cycle-count overages (ADR 0057): the surplus a count found waits here,
+	// never stock, until a decision books or rejects it.
+	r.Get("/count-overages", s.handleListCountOverages)
+	r.Get("/count-overages/{id}", s.handleGetCountOverage)
+	post.Post("/count-overages/{id}/decisions", s.handlePostCountOverageDecision)
 }
 
 // keyed returns the router that POST routes register on: r itself behind

@@ -176,5 +176,6 @@ func (d Deps) registerReportTool(server *mcp.Server) {
 		Name:        "get_inventory_flow_accuracy_report",
 		Description: "Return the Inventory Flow & Accuracy report (received/stowed/picked quantities, reservations created/expired/revoked, cycle-count completions, discrepancies, and unlocated items) for a time window, optionally filtered by SKU or bin. Reads via the inventory-reports REST service.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: readOnly},
+		Meta:        authorityMeta(authorityL1),
 	}, d.getFlowAccuracyReport)
 }

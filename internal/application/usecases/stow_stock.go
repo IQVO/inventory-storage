@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/claudioed/inventory-storage/internal/application/ports"
+	"github.com/claudioed/inventory-storage/internal/domain/location"
 	"github.com/claudioed/inventory-storage/internal/domain/product"
 	"github.com/claudioed/inventory-storage/internal/domain/shared"
 	"github.com/claudioed/inventory-storage/internal/domain/stock"
@@ -49,9 +50,21 @@ type StowStock struct {
 	// LocationTypes keeps loose stock out of an AutomatedStorage bin (ADR
 	// 0054). Optional: nil applies no such rule.
 	LocationTypes ports.BinLocationTypeLookup
+	// Services refuses a stow into a bin facility-layout has out of service
+	// (ADR 0060). Optional: nil applies no such rule.
+	Services ports.BinServiceLookup
+	// Staged draws the stowed units from the staged stock ledger, fleet-owned
+	// (ADR 0058). Optional: nil draws nothing.
+	Staged *StagedDraw
 }
 
 func (uc *StowStock) Execute(ctx context.Context, sku shared.SKU, qty shared.Quantity, binID shared.BinId) (*stock.StockUnit, error) {
+	return uc.ExecuteFor(ctx, sku, "", qty, binID)
+}
+
+// ExecuteFor stows loose eaches of owner (empty = fleet-owned): the unit is
+// the owner's and the stow draws the owner's staged row (ADR 0058).
+func (uc *StowStock) ExecuteFor(ctx context.Context, sku shared.SKU, owner shared.OwnerRef, qty shared.Quantity, binID shared.BinId) (*stock.StockUnit, error) {
 	bin, err := uc.Locations.FindByID(ctx, binID)
 	if err != nil {
 		return nil, err
@@ -75,7 +88,7 @@ func (uc *StowStock) Execute(ctx context.Context, sku shared.SKU, qty shared.Qua
 		return nil, err
 	}
 
-	unit, err := stock.NewStockUnit(id, sku, binID, qty)
+	unit, err := newLooseStowUnit(id, sku, owner, bin, qty)
 	if err != nil {
 		return nil, err
 	}
@@ -85,14 +98,19 @@ func (uc *StowStock) Execute(ctx context.Context, sku shared.SKU, qty shared.Qua
 	}
 
 	now := uc.Clock.Now()
+	overdraw := 0
 	err = uc.Levels.Atomically(ctx, uc.UnitOfWork, func(ctx context.Context) error {
+		var err error
+		if overdraw, err = uc.Staged.draw(ctx, sku, owner, qty); err != nil {
+			return err
+		}
 		if err := uc.Locations.Save(ctx, bin); err != nil {
 			return err
 		}
 		if err := uc.Stock.Save(ctx, unit); err != nil {
 			return err
 		}
-		if err := uc.Levels.Track(ctx, shared.BinLevelStow, binID, sku); err != nil {
+		if err := uc.Levels.TrackFor(ctx, shared.BinLevelStow, binID, sku, owner); err != nil {
 			return err
 		}
 		if err := uc.Events.Publish(ctx, shared.NewItemStowed(now, sku, binID, qty)); err != nil {
@@ -103,6 +121,7 @@ func (uc *StowStock) Execute(ctx context.Context, sku shared.SKU, qty shared.Qua
 	if err != nil {
 		return nil, err
 	}
+	uc.Staged.count(ctx, overdraw)
 
 	return unit, nil
 }
@@ -116,6 +135,11 @@ func (uc *StowStock) Execute(ctx context.Context, sku shared.SKU, qty shared.Qua
 // including when the lookup itself is unavailable (fail-closed applies
 // only to classified SKUs; see ADR 0009).
 func (uc *StowStock) checkPlacement(ctx context.Context, sku shared.SKU, binID shared.BinId) error {
+	// Every stow into a bin (loose, container, case break, tote) passes
+	// here, so the out-of-service refusal (ADR 0060) applies to all of them.
+	if err := refuseOutOfService(ctx, uc.Services, binID); err != nil {
+		return err
+	}
 	if uc.Classifications == nil || uc.LocationLookup == nil {
 		return nil
 	}
@@ -216,4 +240,14 @@ func (uc *StowStock) checkSegregation(ctx context.Context, sku shared.SKU, binID
 	}
 
 	return nil
+}
+
+// newLooseStowUnit is the unit of a loose stow: the same unit as always,
+// owned by owner (empty = fleet-owned, unchanged).
+func newLooseStowUnit(id string, sku shared.SKU, owner shared.OwnerRef, bin *location.Bin, qty shared.Quantity) (*stock.StockUnit, error) {
+	unit, err := stock.NewStockUnit(id, sku, bin.ID(), qty)
+	if err != nil || owner.IsFleet() {
+		return unit, err
+	}
+	return unit.WithOwnership(owner, unit.PackState()), nil
 }

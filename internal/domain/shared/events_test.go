@@ -26,6 +26,8 @@ func TestEvents_NameAndOccurredAt(t *testing.T) {
 		{"ItemUnlocated", NewItemUnlocated(now, "su-1", sku, binID, qty), "ItemUnlocated"},
 		{"CycleCountCompleted", NewCycleCountCompleted(now, binID, qty, qty, false), "CycleCountCompleted"},
 		{"DiscrepancyDetected", NewDiscrepancyDetected(now, binID, qty, qty), "DiscrepancyDetected"},
+		{"CountOverageReconciled", NewCountOverageReconciled(now, "co-1", binID, sku, qty, "APPROVE", "su-1"), "CountOverageReconciled"},
+		{"CountOverageRejected", NewCountOverageRejected(now, "co-1", binID, sku, qty, "REJECT"), "CountOverageRejected"},
 	}
 
 	for _, tt := range tests {
@@ -71,6 +73,7 @@ func TestBinLevelReasons_AreTheWireValues(t *testing.T) {
 	want := map[BinLevelReason]string{
 		BinLevelStow: "STOW", BinLevelPick: "PICK", BinLevelRelocate: "RELOCATE", BinLevelReplenishment: "REPLENISHMENT",
 		BinLevelCount: "COUNT", BinLevelReserve: "RESERVE", BinLevelRevoke: "REVOKE", BinLevelUnlocated: "UNLOCATED",
+		BinLevelResync: "RESYNC",
 	}
 	for reason, wire := range want {
 		if string(reason) != wire {

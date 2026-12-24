@@ -59,6 +59,10 @@ type envelope struct {
 type skillDTO struct {
 	Availability       *availability       `json:"availability,omitempty"`
 	ReservationRevoked *reservationRevoked `json:"reservationRevoked,omitempty"`
+	// CountOverages and CountOverage are the results of list_count_overages
+	// and reconcile_count_overage (ADR 0057).
+	CountOverages *[]countOverage `json:"countOverages,omitempty"`
+	CountOverage  *countOverage   `json:"countOverage,omitempty"`
 }
 
 // availability is the read DTO of check_availability, the same two fields the
@@ -102,6 +106,20 @@ func problemCatalog() []problemClass {
 		{reservation.ErrExpired, http.StatusConflict, "reservation-expired", "Reservation has expired"},
 		{stock.ErrInsufficientReserved, http.StatusConflict, "insufficient-reserved", "Pick quantity exceeds reserved quantity"},
 		{location.ErrReleaseExceedsOccupancy, http.StatusConflict, "release-exceeds-occupancy", "Release exceeds bin occupancy"},
+		{usecases.ErrCountOverageNotFound, http.StatusNotFound, "count-overage-not-found", "Count overage not found"},
+		{stock.ErrCountOverageClosed, http.StatusConflict, "count-overage-closed", "Count overage already has a final decision"},
+		{stock.ErrInvalidOverageDecision, http.StatusUnprocessableEntity, "invalid-overage-decision", "Decision must be APPROVE or REJECT"},
+		{stock.ErrOverageSKURequired, http.StatusUnprocessableEntity, "overage-sku-required", "The count named no SKU for this overage: the approval must supply one"},
+		{stock.ErrOverageSKUMismatch, http.StatusUnprocessableEntity, "overage-sku-mismatch", "The approval SKU differs from the SKU the count recorded"},
+		{stock.ErrOverageNoteTooLong, http.StatusUnprocessableEntity, "overage-note-too-long", "The decision note is too long"},
+		{location.ErrBinFull, http.StatusConflict, "bin-full", "Bin is full: capacity exceeded"},
+		{usecases.ErrBinNotFound, http.StatusNotFound, "bin-not-found", "Bin not found"},
+		{usecases.ErrBinSiteUnknown, http.StatusConflict, "bin-site-unknown", "The bin has no known site to book stock into"},
+		{usecases.ErrHazmatZoneRequired, http.StatusConflict, "hazmat-zone-required", "Hazmat SKU requires a hazmat-rated zone"},
+		{usecases.ErrTemperatureClassMismatch, http.StatusConflict, "temperature-class-mismatch", "Bin temperature class does not match the SKU's required temperature class"},
+		{usecases.ErrLocationClassificationUnavailable, http.StatusConflict, "location-classification-unavailable", "Location classification lookup unavailable"},
+		{usecases.ErrHazmatClassIncompatible, http.StatusConflict, "hazmat-class-incompatible", "DOT hazard class incompatible with another SKU already stowed in this bin"},
+		{usecases.ErrAutomatedStorageRequiresContainer, http.StatusConflict, "automated-storage-requires-container", "An automated storage location holds container stock only"},
 		{usecases.ErrConcurrentModification, http.StatusConflict, "concurrent-modification", "The resource was modified by another request; re-fetch the latest version and retry"},
 	}
 }
@@ -118,6 +136,6 @@ func problemFromUseCase(err error) *problem {
 			return &problem{Type: problemTypeBase + c.slug, Title: c.title, Detail: err.Error(), Status: c.status}
 		}
 	}
-	slog.Error("a2a skill failed", "error", err)
+	slog.Error("a2a skill failed", "error", logReplacer.Replace(err.Error()))
 	return &problem{Type: problemTypeBase + "internal-error", Title: "An unexpected internal error occurred", Detail: "the skill failed; see server logs", Status: http.StatusInternalServerError}
 }

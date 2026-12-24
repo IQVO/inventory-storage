@@ -69,6 +69,7 @@ func heldItems(t *testing.T, res *sdk.CallToolResult) []map[string]any {
 		t.Fatalf("tool error: %s", toolErrorText(res))
 	}
 	got, ok := res.StructuredContent.(map[string]any)
+	got = plainJSON(got) // numbers as float64 (go-sdk 1.9)
 	if !ok {
 		t.Fatalf("structured content = %T", res.StructuredContent)
 	}

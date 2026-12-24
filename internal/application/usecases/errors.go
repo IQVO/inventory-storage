@@ -15,6 +15,22 @@ var (
 	// ErrHeldUnitNotFound: no held unit has this id (ADR 0052).
 	ErrHeldUnitNotFound = errors.New("held unit not found")
 
+	// ErrCountOverageNotFound: no count overage has this id (ADR 0057).
+	ErrCountOverageNotFound = errors.New("count overage not found")
+	// ErrCountLinesMismatch: the per-SKU lines of a cycle count do not add up
+	// to the bin-wide counted quantity (ADR 0057).
+	ErrCountLinesMismatch = errors.New("count lines must add up to the counted quantity")
+	// ErrDuplicateCountLine: two lines of one cycle count name the same sku
+	// and owner (ADR 0057).
+	ErrDuplicateCountLine = errors.New("count lines must not repeat a sku and owner")
+	// ErrCountQuantityTooLarge: the surplus of a count does not fit the
+	// 32-bit quantity the ledger books (ADR 0057).
+	ErrCountQuantityTooLarge = errors.New("count surplus exceeds the maximum bookable quantity")
+	// ErrBinSiteUnknown: the bin has no recorded site and its id is not a
+	// facility-layout location code, so stock cannot be booked into it with a
+	// site custody fact (ADR 0057).
+	ErrBinSiteUnknown = errors.New("bin site is unknown")
+
 	// ErrProductClassificationNotFound is returned when a GetProductClassification
 	// (or similar) lookup finds no registered classification for the SKU.
 	ErrProductClassificationNotFound = errors.New("product classification not found")

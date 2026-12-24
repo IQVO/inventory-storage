@@ -49,6 +49,10 @@ type RelocateStock struct {
 	// LocationTypes keeps loose stock out of an AutomatedStorage bin (ADR
 	// 0054). Optional: nil applies no such rule.
 	LocationTypes ports.BinLocationTypeLookup
+	// Services refuses a move INTO a bin facility-layout has out of service
+	// (ADR 0060); a move out of one is allowed. Optional: nil applies no such
+	// rule (the task-completion wiring, which books a move already made).
+	Services ports.BinServiceLookup
 }
 
 // Execute performs one relocation and returns the applied record.
@@ -81,6 +85,9 @@ func (uc *RelocateStock) relocate(ctx context.Context, cmd RelocateStockCommand)
 		return nil, err
 	}
 	if err := refuseLooseInto(ctx, uc.LocationTypes, cmd.ToBin); err != nil {
+		return nil, err
+	}
+	if err := refuseOutOfService(ctx, uc.Services, cmd.ToBin); err != nil {
 		return nil, err
 	}
 	id, err := uc.Relocations.NextID(ctx)
@@ -144,7 +151,7 @@ func (uc *RelocateStock) apply(ctx context.Context, rel *relocation.Relocation, 
 	if err := uc.saveBins(ctx, from, to); err != nil {
 		return err
 	}
-	for _, unit := range append(out.Touched, out.Destination) {
+	for _, unit := range unitsByID(append(out.Touched, out.Destination)) {
 		if err := uc.Stock.Save(ctx, unit); err != nil {
 			return err
 		}

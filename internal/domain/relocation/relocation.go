@@ -7,8 +7,9 @@
 package relocation
 
 import (
+	"cmp"
 	"errors"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -256,7 +257,7 @@ func (r *Relocation) drawPlan(units []*stock.StockUnit) ([]draw, error) {
 			candidates = append(candidates, u)
 		}
 	}
-	sort.Slice(candidates, func(i, j int) bool { return candidates[i].ID() < candidates[j].ID() })
+	slices.SortFunc(candidates, func(a, b *stock.StockUnit) int { return cmp.Compare(a.ID(), b.ID()) })
 
 	remaining := r.spec.Quantity
 	plan := make([]draw, 0, len(candidates))

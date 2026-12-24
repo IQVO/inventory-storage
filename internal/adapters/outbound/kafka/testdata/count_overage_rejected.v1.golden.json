@@ -1,0 +1,17 @@
+{
+  "specversion": "1.0",
+  "id": "0b7c4a1e-2f3d-4e5a-8b6c-7d8e9f0a1b2c",
+  "source": "/warehouse/inventory-storage",
+  "type": "com.warehouse.wms.inventory-storage.bin.CountOverageRejected",
+  "subject": "WH1-STOR-AMB-A01-01-01-A",
+  "time": "2026-08-21T22:00:00Z",
+  "datacontenttype": "application/json",
+  "dataschema": "urn:warehouse:inventory-storage:events:CountOverageRejected:v1",
+  "data": {
+    "overage_id": "co-1",
+    "bin_id": "WH1-STOR-AMB-A01-01-01-A",
+    "sku": "SKU-1",
+    "quantity": 5,
+    "decision": "REJECT"
+  }
+}

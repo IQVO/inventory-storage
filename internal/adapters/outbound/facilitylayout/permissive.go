@@ -8,6 +8,7 @@ package facilitylayout
 
 import (
 	"context"
+	"errors"
 
 	"github.com/claudioed/inventory-storage/internal/domain/product"
 	"github.com/claudioed/inventory-storage/internal/domain/shared"
@@ -29,4 +30,19 @@ func NewPermissiveLookup() *PermissiveLookup {
 
 func (PermissiveLookup) GetSlotAttributes(_ context.Context, _ shared.BinId) (product.SlotAttributes, error) {
 	return product.SlotAttributes{Known: false}, nil
+}
+
+// UnavailableLookup is the LocationClassificationLookup of a process that has
+// no facility-layout feed (the MCP and A2A agents): every call fails, so the
+// placement check of StowStock fails CLOSED for a Hazmat or
+// TemperatureSensitive SKU (ErrLocationClassificationUnavailable) and never
+// blocks an unclassified one. An agent can therefore never book hazmat stock
+// without the zone check; that decision stays on REST (ADR 0057).
+type UnavailableLookup struct{}
+
+// ErrLookupUnavailable is what UnavailableLookup answers.
+var ErrLookupUnavailable = errors.New("facility-layout lookup is not available in this process")
+
+func (UnavailableLookup) GetSlotAttributes(context.Context, shared.BinId) (product.SlotAttributes, error) {
+	return product.SlotAttributes{}, ErrLookupUnavailable
 }

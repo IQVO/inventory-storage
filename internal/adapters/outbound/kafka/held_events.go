@@ -71,11 +71,37 @@ func heldEventData(event shared.DomainEvent) (data any, heldUnitID string) {
 	return nil, ""
 }
 
+// stagedHoldShortfallData is StagedHoldShortfall v1 (ADR 0058): the part of a
+// receiving hold that was no longer staged. Key = subject = SKU, like the other
+// SKU-level stock facts (ItemStowed): the shortfall is about the SKU's staged
+// stock, not one held unit (held_unit_id is empty when nothing was moved).
+// Integration topic only: the analytics projector folds no held-stock gap.
+type stagedHoldShortfallData struct {
+	SKU               string    `json:"sku"`
+	OwnerRef          string    `json:"owner_ref,omitempty"`
+	Reason            string    `json:"reason"`
+	ReceiptID         string    `json:"receipt_id"`
+	ASNNumber         string    `json:"asn_number"`
+	LineNo            int       `json:"line_no"`
+	RequestedQuantity int       `json:"requested_quantity"`
+	MovedQuantity     int       `json:"moved_quantity"`
+	ShortfallQuantity int       `json:"shortfall_quantity"`
+	HeldUnitID        string    `json:"held_unit_id,omitempty"`
+	At                time.Time `json:"at"`
+}
+
 // encodeHeldEvent is the integration-topic mapping: data, Kafka key, entity.
 func encodeHeldEvent(event shared.DomainEvent) (data any, key, entity string, err error) {
+	if e, ok := event.(shared.StagedHoldShortfall); ok {
+		return stagedHoldShortfallData{
+			SKU: e.SKU.String(), OwnerRef: e.OwnerRef.String(), Reason: e.Reason, ReceiptID: e.ReceiptID, ASNNumber: e.ASNNumber,
+			LineNo: e.LineNo, RequestedQuantity: e.RequestedQuantity, MovedQuantity: e.MovedQuantity,
+			ShortfallQuantity: e.ShortfallQuantity, HeldUnitID: e.HeldUnitID, At: e.OccurredAt().UTC(),
+		}, e.SKU.String(), stockEntity, nil
+	}
 	data, id := heldEventData(event)
 	if data == nil {
-		return nil, "", "", nil
+		return encodeCountOverageEvent(event)
 	}
 	return data, id, stockEntity, nil
 }

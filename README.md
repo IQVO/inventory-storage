@@ -207,7 +207,10 @@ helm upgrade --install inventory-storage charts/inventory-storage \
 | GET    | `/inventory/{sku}/usable` | GetUsable |
 | PUT    | `/bins/{binId}` | RegisterBin — idempotent: 201 created / 200 unchanged or resized / 409 below occupancy (ADR-0025) |
 | GET    | `/bins/{binId}` | GetBin — capacity, occupied, available |
-| POST   | `/bins/{binId}/cycle-counts` | RunCycleCount — requires `Idempotency-Key` |
+| POST   | `/bins/{binId}/cycle-counts` | RunCycleCount — requires `Idempotency-Key`; optional per-SKU `lines`; an overage is recorded as an OPEN count overage (ADR-0057) |
+| GET    | `/count-overages` | ListCountOverages — keyset-paged `{items,nextCursor}`, filters `state`, `binId` (ADR-0057) |
+| GET    | `/count-overages/{id}` | Read one count overage (OPEN or decided) |
+| POST   | `/count-overages/{id}/decisions` | ReconcileCountOverage — APPROVE books a loose stock unit, REJECT books nothing; 409 `count-overage-closed` when decided; requires `Idempotency-Key` (ADR-0057) |
 | GET    | `/bins/{binId}/containers` | ListBinContainers — keyset-paged `{items,nextCursor}` in LPN order (`limit`, `cursor`) |
 | PUT    | `/totes/{lpn}` | RegisterTote — register a tote by its label (ADR-0054): 201 created / 200 already registered / 409 `license-plate-taken` |
 | GET    | `/totes/{lpn}` | GetTote — read a tote and its contents |
@@ -659,7 +662,7 @@ validates no location at all):
 
 | Mode | Behaviour |
 | --- | --- |
-| `kafka` | `internal/adapters/outbound/facilitycache` replays `warehouse.facility.events` (`ZoneRegistered`, `LocationSlotRegistered`, `LocationSlotHandlingUnitDeclared`, `LocationSlotDecommissioned`) from the earliest offset into an in-process cache, under a per-process consumer group, and startup blocks until that replay completes (60s timeout). Uses `KAFKA_BROKERS`. This is what the `warehouse-infra` cluster runs (ADR-0013). |
+| `kafka` | `internal/adapters/outbound/facilitycache` replays `warehouse.facility.events` (`ZoneRegistered`, `LocationSlotRegistered`, `LocationSlotHandlingUnitDeclared`, `LocationSlotDecommissioned`, `LocationSlotTakenOutOfService`, `LocationSlotReturnedToService`) from the earliest offset into an in-process cache, under a per-process consumer group, and startup blocks until that replay completes (60s timeout). Uses `KAFKA_BROKERS`. This is what the `warehouse-infra` cluster runs (ADR-0013). |
 | `http` | Synchronous `GET /locations/{code}/classification` on facility-layout per stow, via `FACILITY_LAYOUT_BASE_URL` (required in this mode). Kept as the rollback for `kafka`; this REST edge to a sibling context is deliberately out of scope of ADR-0042. |
 
 The same-bin DOT hazard-class segregation check (ADR-0010) needs no lookup —
@@ -822,7 +825,7 @@ locally, before you commit. `make help` lists them all.
 make check        # fast pre-commit loop: fmt-check, vet, build, lint, test (-race)
 make check-all    # before pushing: check + coverage gate (90%), arch-test, bdd
 make vuln         # govulncheck ./... — known CVEs in deps and the Go stdlib
-make mutation     # fast gremlins subset (blocks in CI); mutation-full = exhaustive
+make mutation     # gremlins per MUTATION_FAST_PKG package (blocks in CI as mutation-fast); mutation-full = exhaustive
 make integration  # needs Docker: Postgres and Kafka tests boot their own containers (testcontainers)
 ```
 

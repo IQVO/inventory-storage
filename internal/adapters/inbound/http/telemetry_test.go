@@ -72,7 +72,10 @@ func tracedServer(t *testing.T) (http.Handler, *tracetest.SpanRecorder, *spanCap
 func TestRouter_ProducesAServerSpanPerRequest(t *testing.T) {
 	handler, recorder, _ := tracedServer(t)
 
-	req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+	// A real route, not the probe: /healthz is excluded from tracing (see
+	// TestRouter_HealthzProbesProduceNoSpans), so only non-probe requests
+	// produce spans.
+	req := httptest.NewRequest(http.MethodGet, "/inventory/SKU-1/usable", nil)
 	handler.ServeHTTP(httptest.NewRecorder(), req)
 
 	spans := recorder.Ended()
@@ -105,7 +108,9 @@ func TestRouter_SpanNameIsTheRoutePatternNotTheRawPath(t *testing.T) {
 func TestRouter_RequestLogsAreWrittenUnderTheRequestSpan(t *testing.T) {
 	handler, recorder, logHandler := tracedServer(t)
 
-	req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+	// A real route, not the probe: /healthz produces no span, and a log
+	// line needs a span to be written under.
+	req := httptest.NewRequest(http.MethodGet, "/inventory/SKU-1/usable", nil)
 	handler.ServeHTTP(httptest.NewRecorder(), req)
 
 	spans := recorder.Ended()
@@ -122,5 +127,18 @@ func TestRouter_RequestLogsAreWrittenUnderTheRequestSpan(t *testing.T) {
 	}
 	if logHandler.seen.SpanID() != want.SpanID() {
 		t.Errorf("log span id = %s, want %s", logHandler.seen.SpanID(), want.SpanID())
+	}
+}
+
+// The kubelet probes /healthz every few seconds per pod: probes must stay
+// out of traces, or they drown the spans of real traffic.
+func TestRouter_HealthzProbesProduceNoSpans(t *testing.T) {
+	handler, recorder, _ := tracedServer(t)
+
+	req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+	handler.ServeHTTP(httptest.NewRecorder(), req)
+
+	if spans := recorder.Ended(); len(spans) != 0 {
+		t.Fatalf("/healthz produced %d spans, want none: probes must stay out of traces", len(spans))
 	}
 }

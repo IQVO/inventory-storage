@@ -196,6 +196,10 @@ const (
 	// BinLevelUnlocated: reserved on the wire for an unlocated receive; this
 	// service has no receive path that names a bin, so it is never emitted.
 	BinLevelUnlocated BinLevelReason = "UNLOCATED"
+	// BinLevelResync: nothing moved; ResyncBinLevels re-emitted the current
+	// level of a stocked (bin, sku, owner) so a consumer that never saw it
+	// learns it (ADR 0056).
+	BinLevelResync BinLevelReason = "RESYNC"
 )
 
 // BinStockLevelChanged: the absolute stock level of one SKU in one bin after a
@@ -238,4 +242,13 @@ func NewBinStockLevelChanged(occurredAt time.Time, siteID SiteID, binID BinId, s
 func (e BinStockLevelChanged) ForOwner(owner OwnerRef) BinStockLevelChanged {
 	e.OwnerRef = owner
 	return e
+}
+
+// BinLevelPair names one level of BinStockLevelChanged: one SKU held by one
+// owner in one bin (the empty owner is fleet-owned stock). It is the keyset
+// cursor of the bin level resync (ADR 0056).
+type BinLevelPair struct {
+	Bin   BinId
+	SKU   SKU
+	Owner OwnerRef
 }

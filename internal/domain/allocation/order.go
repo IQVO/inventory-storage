@@ -8,7 +8,8 @@
 package allocation
 
 import (
-	"sort"
+	"cmp"
+	"slices"
 
 	"github.com/claudioed/inventory-storage/internal/domain/shared"
 	"github.com/claudioed/inventory-storage/internal/domain/stock"
@@ -53,8 +54,8 @@ func (f ForwardFaces) RoleOf(bin shared.BinId) BinRole {
 }
 
 // Order returns units in the order a reservation draws on them. It does not
-// modify units. THE ORDERING RULE (the one place it is written down), a strict
-// total order, compared in this sequence:
+// modify units. THE ORDERING RULE (the one place it is written down) is
+// compareForDraw, a strict total order compared in this sequence:
 //
 //  1. role: units in a FORWARD bin of the SKU before units in any RESERVE bin;
 //  2. usable quantity ascending: the unit closest to fully consumed first, so
@@ -71,18 +72,27 @@ func (f ForwardFaces) RoleOf(bin shared.BinId) BinRole {
 func Order(units []*stock.StockUnit, faces ForwardFaces) []*stock.StockUnit {
 	ordered := make([]*stock.StockUnit, len(units))
 	copy(ordered, units)
-	sort.SliceStable(ordered, func(i, j int) bool {
-		a, b := ordered[i], ordered[j]
-		if ra, rb := faces.RoleOf(a.BinID()) == RoleForward, faces.RoleOf(b.BinID()) == RoleForward; ra != rb {
-			return ra
-		}
-		if ua, ub := a.Usable().Int(), b.Usable().Int(); ua != ub {
-			return ua < ub
-		}
-		if a.BinID().String() != b.BinID().String() {
-			return a.BinID().String() < b.BinID().String()
-		}
-		return a.ID() < b.ID()
-	})
+	slices.SortStableFunc(ordered, func(a, b *stock.StockUnit) int { return compareForDraw(faces, a, b) })
 	return ordered
+}
+
+// compareForDraw is THE ORDERING RULE as one three-way comparison: negative
+// when a is drawn before b, positive after, zero only for units that are
+// equal on every tier. cmp.Or takes the first tier that differs, so each
+// tier is compared only when the ones before it tie.
+func compareForDraw(faces ForwardFaces, a, b *stock.StockUnit) int {
+	return cmp.Or(
+		cmp.Compare(drawRank(faces.RoleOf(a.BinID())), drawRank(faces.RoleOf(b.BinID()))),
+		cmp.Compare(a.Usable().Int(), b.Usable().Int()),
+		cmp.Compare(a.BinID().String(), b.BinID().String()),
+		cmp.Compare(a.ID(), b.ID()),
+	)
+}
+
+// drawRank puts forward pick faces (0) before reserve bins (1).
+func drawRank(r BinRole) int {
+	if r == RoleForward {
+		return 0
+	}
+	return 1
 }

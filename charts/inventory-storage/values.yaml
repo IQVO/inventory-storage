@@ -208,6 +208,17 @@ config:
   idempotencyKeyTtl: "24h"
   outboxRetention: "168h"
   orderPickProgressRetention: "720h"
+  # Opt-in startup bin level resync (ADR 0056); BIN_LEVEL_RESYNC_ON_START.
+  # true re-emits BinStockLevelChanged (reason RESYNC) for every (bin, sku,
+  # owner) that holds stock or has published a level, in the background at
+  # each start, capped at 50000 pairs (ERROR past the cap). One replica runs
+  # it at a time (Postgres advisory lock held on a direct connection to
+  # MIGRATIONS_DATABASE_URL, see database.migrationsExistingSecretKey; the
+  # others log INFO and skip), and every restart runs it again. Without
+  # MIGRATIONS_DATABASE_URL the startup run is skipped at ERROR.
+  # Off by default: the operator one-shot is
+  # `./inventory resync-bin-levels [--site <site>]`.
+  binLevelResyncOnStart: false
   # All four consumers ALWAYS run and each needs a stable, non-empty consumer
   # group id (a restarted pod resumes from its committed offsets); an empty
   # id is refused at render. The two *Mode keys accept only "kafka" (or
@@ -255,7 +266,8 @@ database:
   existingSecretKey: "DATABASE_URL"
   # Key, in the same existingSecret, of a DIRECT (non-pooled, session-mode)
   # Postgres connection string used ONLY for the golang-migrate startup
-  # step (cmd/inventory/main.go, cmd/mcp/main.go) -- never for the runtime
+  # step (cmd/inventory/main.go, cmd/mcp/main.go) and for the opt-in startup
+  # bin level resync's advisory lock (ADR 0056) -- never for the runtime
   # pgxpool, which always uses existingSecretKey/DATABASE_URL above,
   # unchanged. `optional: true` below so a secret that predates this key
   # (local dev, an environment whose Terraform hasn't been rolled yet)
@@ -437,12 +449,16 @@ mcp:
     type: ClusterIP
     port: 8090
     targetPort: 8090
-  # Kong exposure of the MCP server (mcp-route.yaml): host path
+  # Agent Router exposure of the MCP server (mcp-route.yaml): host path
   # /api/<context> rewritten to /mcp. Off by default; warehouse-infra
   # turns it on with the real parentRefs and path.
   route:
     enabled: false
     path: "/api/inventory-storage"
+    # Route timeout (HTTPRoute rule timeouts.request). "0s" disables it: Envoy's 15s
+    # default would cut MCP Streamable HTTP responses that stream over SSE.
+    timeouts:
+      request: "0s"
     parentRefs:
       - name: ""
         namespace: ""
@@ -475,19 +491,23 @@ a2a:
   # Absolute URL advertised on the Agent Card. Empty defaults to this
   # release's in-cluster Service DNS
   # (http://<release>-a2a.<ns>.svc.cluster.local:8093/); warehouse-infra can
-  # override it with the Kong path when the agent must be reachable off-cluster.
+  # override it with the Agent Router path when the agent must be reachable off-cluster.
   agentUrl: ""
   service:
     type: ClusterIP
     port: 8093
     targetPort: 8093
-  # Kong exposure of the A2A agent (a2a-route.yaml): host path
+  # Agent Router exposure of the A2A agent (a2a-route.yaml): host path
   # /api/a2a/<context> rewritten to / (JSON-RPC root; the well-known agent card
   # stays reachable under the same prefix). Off by default; warehouse-infra
   # turns it on with the real parentRefs and path.
   route:
     enabled: false
     path: "/api/a2a/inventory-storage"
+    # Route timeout (HTTPRoute rule timeouts.request). "0s" disables it: Envoy's 15s
+    # default would cut long A2A calls and streamed (SSE) responses.
+    timeouts:
+      request: "0s"
     parentRefs:
       - name: ""
         namespace: ""

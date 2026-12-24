@@ -29,11 +29,12 @@ Feature: Cycle count
 
   # Derived from apis/openapi.yaml — POST /bins/{binId}/cycle-counts
   # (runCycleCount): "An overage (counted > system) is reported as a
-  # DiscrepancyDetected/CycleCountCompleted(discrepancy=true) pair for a
-  # separate receiving/audit process to reconcile — this endpoint does not
-  # itself create the extra stock." Also .claude/rules/domain-model.md —
-  # "Design notes": only a shortfall flags StockUnits Unlocated; an
-  # overage is reported for reconciliation.
+  # DiscrepancyDetected/CycleCountCompleted(discrepancy=true) pair and
+  # recorded as one OPEN count overage ... this endpoint does not itself
+  # create the extra stock, a human decision books or rejects it" (ADR 0057;
+  # features/count_overage.feature drives that decision). Also
+  # .claude/rules/domain-model.md — "Design notes": only a shortfall flags
+  # StockUnits Unlocated; an overage is recorded for reconciliation.
 
   @bdd
   Scenario: A cycle count overage is flagged without marking stock Unlocated
@@ -43,4 +44,6 @@ Feature: Cycle count
     And the Cycle count reports a discrepancy
     And the domain event "DiscrepancyDetected" was published
     And the domain event "ItemUnlocated" was not published
+    And the Cycle count recorded 1 count overage
+    And there is 1 OPEN count overage in Bin "C-1-1"
     And the Usable inventory for SKU "SKU-C" is 8

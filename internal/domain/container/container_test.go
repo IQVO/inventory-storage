@@ -89,6 +89,24 @@ func TestRegisterRejectsInvalidIdentity(t *testing.T) {
 	}
 }
 
+// The smallest and the longest accepted values: a case of exactly one unit,
+// line 1, a 20-character lot and a 32-character expiry (the limits themselves
+// are accepted; one past them is not, see TestRegisterRejectsInvalidIdentity).
+func TestRegisterAcceptsTheBoundaryProvenance(t *testing.T) {
+	s := spec()
+	s.UnitsPerPack, s.Quantity = 1, 1
+	s.LineNo = 1
+	s.Lot = "12345678901234567890"
+	s.Expiry = "12345678901234567890123456789012"
+	c, err := container.Register(s)
+	if err != nil {
+		t.Fatalf("Register at the limits: %v", err)
+	}
+	if c.UnitsPerPack() != 1 || c.Quantity() != 1 || c.LineNo() != 1 || c.Lot() != s.Lot || c.Expiry() != s.Expiry {
+		t.Fatalf("container = %d/%d line %d lot %q expiry %q", c.UnitsPerPack(), c.Quantity(), c.LineNo(), c.Lot(), c.Expiry())
+	}
+}
+
 func TestStowRecordsBinSiteAndUnitAndStaysSealed(t *testing.T) {
 	c := stowed(t)
 	if c.State() != container.StateSealed || c.BinID() != "BIN-C" || c.SiteID() != "S1" || c.StockUnitID() != "su-1" {

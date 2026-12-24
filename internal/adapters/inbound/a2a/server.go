@@ -50,6 +50,12 @@ type Deps struct {
 	// already-resolved reservation is a clean typed error) make a delegated
 	// revocation safe by construction: it never strands or destroys stock.
 	RevokeReservation *usecases.RevokeReservation
+	// ListCountOverages and ReconcileCountOverage back the list_count_overages
+	// read and the reconcile_count_overage write (ADR 0057), the same use
+	// cases as the REST and MCP surfaces. A nil one answers a
+	// skill-not-configured problem.
+	ListCountOverages     *usecases.ListCountOverages
+	ReconcileCountOverage *usecases.ReconcileCountOverage
 }
 
 // Card builds this agent's Agent Card (ADR-0048). The surface is two curated,
@@ -64,10 +70,13 @@ type Deps struct {
 // contentTypeJSON is the content type every A2A skill input and output uses.
 const contentTypeJSON = "application/json"
 
+// tagInventory is the tag every skill of this agent carries.
+const tagInventory = "inventory"
+
 func Card(cfg Config) *a2a.AgentCard {
 	return &a2a.AgentCard{
 		Name:        "inventory-storage",
-		Description: "Inventory & Storage agent for the Warehouse Management System: answers how much of a SKU is usable (on-hand minus active reservations and held or unlocated stock, which is what actually constrains a release) and revokes a reservation so its quantity returns to usable. It reports and releases stock from this context's own ledger; it never stows, receives, picks or moves stock.",
+		Description: "Inventory & Storage agent for the Warehouse Management System: answers how much of a SKU is usable (on-hand minus active reservations and held or unlocated stock, which is what actually constrains a release) and revokes a reservation so its quantity returns to usable. It reports and releases stock from this context's own ledger, and settles the surplus a cycle count found (approve books it as stock, reject books nothing); it never receives, picks or moves stock.",
 		Version:     cfg.Version,
 		Provider: &a2a.AgentProvider{
 			Org: "IQVO",
@@ -84,7 +93,7 @@ func Card(cfg Config) *a2a.AgentCard {
 				ID:          skillCheckAvailability,
 				Name:        "Usable availability of a SKU",
 				Description: "Read the usable quantity of one SKU: on-hand across all its bins minus active reservations and held or unlocated stock, counted for fleet-owned stock. Usable, not total on-hand, is what constrains a release. Changes nothing. Unknown SKUs answer 0.",
-				Tags:        []string{"inventory", "availability", "read"},
+				Tags:        []string{tagInventory, "availability", "read", "authority:L1"},
 				InputModes:  []string{contentTypeJSON},
 				Examples: []string{
 					`{"skill":"check_availability","arguments":{"sku":"SKU-1"}}`,
@@ -94,10 +103,30 @@ func Card(cfg Config) *a2a.AgentCard {
 				ID:          skillRevokeReservation,
 				Name:        "Revoke a reservation",
 				Description: "Revokes an active reservation, returning its bound quantity to usable inventory so a failed physical delivery never strands an order, and publishes ReservationRevoked (plus the bin stock-level facts) through the transactional outbox. Rejected as a problem answer, with nothing written, when the reservation is unknown or already resolved (revoked, confirmed or expired). NOT idempotent: a second call on the same reservation is a 409, so a caller may treat that as already done.",
-				Tags:        []string{"inventory", "reservation", "write"},
+				Tags:        []string{tagInventory, "reservation", "write", "authority:L3"},
 				InputModes:  []string{contentTypeJSON},
 				Examples: []string{
 					`{"skill":"revoke_reservation","arguments":{"reservationId":"res-123"}}`,
+				},
+			},
+			{
+				ID:          skillListCountOverages,
+				Name:        "List cycle-count overages",
+				Description: "Read the surplus cycle counts found: more physically present in a bin than the records say, oldest first. An overage is a claim awaiting a decision, never usable stock. Defaults to the OPEN ones; filter by state (OPEN, APPROVED, REJECTED) and binId. Changes nothing.",
+				Tags:        []string{tagInventory, "cycle-count", "read", "authority:L1"},
+				InputModes:  []string{contentTypeJSON},
+				Examples: []string{
+					`{"skill":"list_count_overages","arguments":{"state":"OPEN","binId":"WH1-STOR-AMB-A01-01-01-A"}}`,
+				},
+			},
+			{
+				ID:          skillReconcileCountOverage,
+				Name:        "Decide a cycle-count overage",
+				Description: "Decides one cycle-count overage. APPROVE books the surplus as a loose stock unit in the counted bin under the rules of a stow (site, capacity, DOT segregation; a Hazmat or temperature-sensitive SKU is refused here and decided over REST) and publishes CountOverageReconciled plus the bin stock-level fact through the transactional outbox; supply sku when the count named none. REJECT books nothing and publishes CountOverageRejected. Final: a second decision on the same overage is a 409 count-overage-closed. Requires human confirmation (L3).",
+				Tags:        []string{tagInventory, "cycle-count", "write", "authority:L3"},
+				InputModes:  []string{contentTypeJSON},
+				Examples: []string{
+					`{"skill":"reconcile_count_overage","arguments":{"overageId":"co-123","decision":"APPROVE","sku":"SKU-1","note":"found behind the rack"}}`,
 				},
 			},
 		},

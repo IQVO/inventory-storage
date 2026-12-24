@@ -85,5 +85,6 @@ func (d Deps) registerRelocationTool(server *mcp.Server) {
 		Name:        "get_relocation",
 		Description: "Return one applied intra-site stock relocation by id: SKU, quantity, source and destination bin of one site, reason (SLOTTING, CONSOLIDATION, MANUAL), source reference (e.g. the slot-plan move), the source StockUnits drawn and the destination StockUnit created. Read-only.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
+		Meta:        authorityMeta(authorityL1),
 	}, d.getRelocation)
 }

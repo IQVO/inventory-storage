@@ -41,6 +41,12 @@ type config struct {
 	// this fix).
 	migrationsDatabaseURL string
 	migrationsPath        string
+	// directDatabaseURL is MIGRATIONS_DATABASE_URL exactly as set, with NO
+	// fallback: empty when unset. The startup bin level resync holds its
+	// session advisory lock on a connection to it, because DATABASE_URL goes
+	// through PgBouncer in transaction mode (ADR 0022), where a session lock
+	// is not a mutex (ADR 0056).
+	directDatabaseURL string
 
 	// locationLookupMode is LOCATION_LOOKUP_MODE: "kafka" or "http" (the
 	// real-wiring ADR removed "permissive" and the unset default).
@@ -108,6 +114,7 @@ func loadConfig(get func(string) string) (config, error) {
 		databaseURL:           databaseURL,
 		migrationsDatabaseURL: or("MIGRATIONS_DATABASE_URL", databaseURL),
 		migrationsPath:        or("MIGRATIONS_PATH", "migrations"),
+		directDatabaseURL:     strings.TrimSpace(get("MIGRATIONS_DATABASE_URL")),
 		facilityLayoutBaseURL: get("FACILITY_LAYOUT_BASE_URL"),
 	}
 	if databaseURL == "" {

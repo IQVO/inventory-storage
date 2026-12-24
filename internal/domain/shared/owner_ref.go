@@ -37,9 +37,17 @@ func NewOwnerRef(value string) (OwnerRef, error) {
 	return OwnerRef(value), nil
 }
 
+// isOwnerRefChar reports whether c is in the accepted set [A-Za-z0-9._-].
+// Written as an if chain, not a switch: Go's cover profile has no block for
+// a `case` line, so the class boundaries below would be unattributable.
 func isOwnerRefChar(c byte) bool {
-	switch {
-	case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9':
+	if c >= 'a' && c <= 'z' {
+		return true
+	}
+	if c >= 'A' && c <= 'Z' {
+		return true
+	}
+	if c >= '0' && c <= '9' {
 		return true
 	}
 	return c == '.' || c == '_' || c == '-'
