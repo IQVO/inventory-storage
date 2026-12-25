@@ -10,7 +10,8 @@ import (
 
 	kafkago "github.com/segmentio/kafka-go"
 
-	"github.com/claudioed/inventory-storage/internal/adapters/kafka/cloudevents"
+	"github.com/claudioed/inventory-storage/internal/adapters/kafka/consumespan"
+	"github.com/claudioed/inventory-storage/internal/adapters/kafka/safeerr"
 	"github.com/claudioed/inventory-storage/internal/application/usecases"
 )
 
@@ -219,12 +220,13 @@ func (c *TaskCompletedConsumer) Run(ctx context.Context) error {
 // settled (handled, or not for us), an error wrapping errPoison when it can
 // never be handled, and any other error for a transient failure.
 func (c *TaskCompletedConsumer) Handle(ctx context.Context, msg kafkago.Message) error {
-	e, err := cloudevents.Decode(msg.Value)
+	e, err := safeerr.Decode(msg.Value)
 	if err != nil {
 		// Not a CloudEvent (the retired flat envelope, garbage). Skipped, not
 		// dead-lettered: a new group replaying pre-CloudEvents history would
 		// otherwise write one DLQ message per legacy message. The WARN is
 		// sampled for the same reason.
+		consumespan.Skipped(ctx)
 		c.logNotCloudEvent(ctx, msg, err)
 		return nil
 	}
@@ -233,7 +235,7 @@ func (c *TaskCompletedConsumer) Handle(ctx context.Context, msg kafkago.Message)
 	}
 
 	var data taskCompletedData
-	if err := e.DataAs(&data); err != nil {
+	if err := safeerr.DataAs(e, &data); err != nil {
 		return fmt.Errorf("%w: undecodable TaskCompleted payload (id %s): %w", errPoison, e.ID(), err)
 	}
 	if data.TaskType == usecases.RelocateTaskType && c.Relocate != nil {

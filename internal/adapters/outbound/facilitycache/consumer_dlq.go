@@ -6,6 +6,8 @@ import (
 	"time"
 
 	kafkago "github.com/segmentio/kafka-go"
+
+	"github.com/claudioed/inventory-storage/internal/adapters/kafka/producespan"
 )
 
 // dlqTopicSuffix names the dead-letter topic this consumer publishes an
@@ -47,7 +49,10 @@ func (c *Consumer) dlqPublish(ctx context.Context, msg kafkago.Message, cause er
 		kafkago.Header{Key: "x-dlq-error", Value: []byte(cause.Error())},
 		kafkago.Header{Key: "x-dlq-failed-at", Value: []byte(time.Now().UTC().Format(time.RFC3339))},
 	)
-	return writeDLQ(ctx, c.dlqWriter, kafkago.Message{
+	write := func(ctx context.Context, msgs ...kafkago.Message) error {
+		return writeDLQ(ctx, c.dlqWriter, msgs[0])
+	}
+	return producespan.Write(ctx, write, c.topic+dlqTopicSuffix, kafkago.Message{
 		Key:     msg.Key,
 		Value:   msg.Value,
 		Headers: headers,

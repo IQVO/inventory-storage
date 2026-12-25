@@ -1,6 +1,7 @@
 package a2a
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -130,12 +131,12 @@ func problemCatalog() []problemClass {
 // answered as a problem (status 500) so the calling agent always receives a
 // structured, machine-readable result. The 500 detail is adapter-owned: the
 // raw error is logged, never echoed to the caller.
-func problemFromUseCase(err error) *problem {
+func problemFromUseCase(ctx context.Context, err error) *problem {
 	for _, c := range problemCatalog() {
 		if errors.Is(err, c.target) {
 			return &problem{Type: problemTypeBase + c.slug, Title: c.title, Detail: err.Error(), Status: c.status}
 		}
 	}
-	slog.Error("a2a skill failed", "error", logReplacer.Replace(err.Error()))
+	slog.ErrorContext(ctx, "a2a skill failed", "error", logReplacer.Replace(err.Error()))
 	return &problem{Type: problemTypeBase + "internal-error", Title: "An unexpected internal error occurred", Detail: "the skill failed; see server logs", Status: http.StatusInternalServerError}
 }

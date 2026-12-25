@@ -9,7 +9,8 @@ import (
 	"github.com/cloudevents/sdk-go/v2/event"
 	kafkago "github.com/segmentio/kafka-go"
 
-	"github.com/claudioed/inventory-storage/internal/adapters/kafka/cloudevents"
+	"github.com/claudioed/inventory-storage/internal/adapters/kafka/consumespan"
+	"github.com/claudioed/inventory-storage/internal/adapters/kafka/safeerr"
 	"github.com/claudioed/inventory-storage/internal/application/usecases"
 )
 
@@ -142,8 +143,9 @@ func (c *InboundReceiptConsumer) Run(ctx context.Context) error {
 // transient failure; anything deterministic (not a CloudEvent, other type,
 // undecodable payload, invalid line) is logged and returns nil.
 func (c *InboundReceiptConsumer) Handle(ctx context.Context, msg kafkago.Message) error {
-	e, err := cloudevents.Decode(msg.Value)
+	e, err := safeerr.Decode(msg.Value)
 	if err != nil {
+		consumespan.Skipped(ctx)
 		c.Logger.WarnContext(ctx, "skipping inbound-receiving message that is not a valid CloudEvent",
 			"partition", msg.Partition, "offset", msg.Offset, "error", sanitizeErr(err))
 		return nil
@@ -161,7 +163,8 @@ func (c *InboundReceiptConsumer) Handle(ctx context.Context, msg kafkago.Message
 
 func (c *InboundReceiptConsumer) handleLine(ctx context.Context, msg kafkago.Message, e event.Event) error {
 	var data receiptLineReceivedData
-	if err := e.DataAs(&data); err != nil {
+	if err := safeerr.DataAs(e, &data); err != nil {
+		consumespan.Skipped(ctx)
 		c.Logger.WarnContext(ctx, "skipping inbound-receiving ReceiptLineReceived with undecodable payload",
 			"id", sanitizeLog(e.ID()), "partition", msg.Partition, "offset", msg.Offset, "error", sanitizeErr(err))
 		return nil
@@ -182,6 +185,7 @@ func (c *InboundReceiptConsumer) handleLine(ctx context.Context, msg kafkago.Mes
 	})
 	if err != nil {
 		if errors.Is(err, usecases.ErrMalformedInboundReceiptLine) {
+			consumespan.Skipped(ctx)
 			c.Logger.WarnContext(ctx, "skipping invalid inbound-receiving receipt line",
 				"id", sanitizeLog(e.ID()), "receipt_id", sanitizeLog(data.ReceiptID), "sku", sanitizeLog(data.SKU), "quantity", data.Quantity,
 				"condition", sanitizeLog(data.Condition), "error", sanitizeErr(err))
@@ -199,7 +203,8 @@ func (c *InboundReceiptConsumer) handleCarton(ctx context.Context, msg kafkago.M
 		return nil
 	}
 	var data receiptCartonReceivedData
-	if err := e.DataAs(&data); err != nil {
+	if err := safeerr.DataAs(e, &data); err != nil {
+		consumespan.Skipped(ctx)
 		c.Logger.WarnContext(ctx, "skipping inbound-receiving ReceiptCartonReceived with undecodable payload",
 			"id", sanitizeLog(e.ID()), "partition", msg.Partition, "offset", msg.Offset, "error", sanitizeErr(err))
 		return nil
@@ -207,6 +212,7 @@ func (c *InboundReceiptConsumer) handleCarton(ctx context.Context, msg kafkago.M
 	outcome, settled, err := c.Carton.Execute(ctx, data.carton(e.ID()))
 	if err != nil {
 		if errors.Is(err, usecases.ErrMalformedReceiptCarton) {
+			consumespan.Skipped(ctx)
 			c.Logger.WarnContext(ctx, "skipping invalid inbound-receiving receipt carton",
 				"id", sanitizeLog(e.ID()), "receipt_id", sanitizeLog(data.ReceiptID), "sscc", sanitizeLog(data.SSCC), "error", sanitizeErr(err))
 			return nil

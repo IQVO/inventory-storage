@@ -7,6 +7,8 @@ import (
 	"github.com/cloudevents/sdk-go/v2/event"
 	kafkago "github.com/segmentio/kafka-go"
 
+	"github.com/claudioed/inventory-storage/internal/adapters/kafka/consumespan"
+	"github.com/claudioed/inventory-storage/internal/adapters/kafka/safeerr"
 	"github.com/claudioed/inventory-storage/internal/application/usecases"
 )
 
@@ -43,7 +45,8 @@ func (c *InboundReceiptConsumer) handleHold(ctx context.Context, msg kafkago.Mes
 		return errReceivingHoldNotWired
 	}
 	var data receiptLineHeldData
-	if err := e.DataAs(&data); err != nil {
+	if err := safeerr.DataAs(e, &data); err != nil {
+		consumespan.Skipped(ctx)
 		c.Logger.WarnContext(ctx, "skipping inbound-receiving ReceiptLineHeld with undecodable payload",
 			"id", sanitizeLog(e.ID()), "partition", msg.Partition, "offset", msg.Offset, "error", sanitizeErr(err))
 		return nil
@@ -54,6 +57,7 @@ func (c *InboundReceiptConsumer) handleHold(ctx context.Context, msg kafkago.Mes
 	})
 	if err != nil {
 		if errors.Is(err, usecases.ErrMalformedInboundReceiptHold) {
+			consumespan.Skipped(ctx)
 			c.Logger.WarnContext(ctx, "skipping invalid inbound-receiving receipt hold",
 				"id", sanitizeLog(e.ID()), "receipt_id", sanitizeLog(data.ReceiptID), "sku", sanitizeLog(data.SKU),
 				"quantity", data.Quantity, "reason", sanitizeLog(data.Reason), "error", sanitizeErr(err))

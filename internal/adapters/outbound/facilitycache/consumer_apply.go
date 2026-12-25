@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/claudioed/inventory-storage/internal/adapters/kafka/cloudevents"
+	"github.com/claudioed/inventory-storage/internal/adapters/kafka/safeerr"
 	"github.com/claudioed/inventory-storage/internal/application/ports"
 	"github.com/claudioed/inventory-storage/internal/domain/container"
 	"github.com/claudioed/inventory-storage/internal/domain/product"
@@ -19,25 +19,27 @@ import (
 // upsert/delete keyed by the aggregate, so a redelivered event (same
 // CloudEvents id) re-applies harmlessly and needs no separate id dedupe.
 func (c *Consumer) apply(value []byte) error {
-	e, err := cloudevents.Decode(value)
+	e, err := safeerr.Decode(value)
 	if err != nil {
 		return fmt.Errorf("facilitycache: %w", err)
 	}
 
+	dataAs := func(out any) error { return safeerr.DataAs(e, out) }
+
 	switch e.Type() {
 	case typeZoneRegistered:
-		return c.applyZoneRegistered(e.DataAs)
+		return c.applyZoneRegistered(dataAs)
 	case typeLocationSlotRegistered:
-		return c.applySlotRegistered(e.DataAs)
+		return c.applySlotRegistered(dataAs)
 	case typeLocationSlotHandlingUnitDeclared:
-		return c.applyHandlingUnitDeclared(e.DataAs)
+		return c.applyHandlingUnitDeclared(dataAs)
 	case typeLocationSlotTakenOutOfService:
-		return c.applyTakenOutOfService(e.DataAs)
+		return c.applyTakenOutOfService(dataAs)
 	case typeLocationSlotReturnedToService:
-		return c.applyReturnedToService(e.DataAs)
+		return c.applyReturnedToService(dataAs)
 	case typeLocationSlotDecommissioned:
 		var data slotData
-		if err := e.DataAs(&data); err != nil {
+		if err := safeerr.DataAs(e, &data); err != nil {
 			return fmt.Errorf("facilitycache: decode %s: %w", typeLocationSlotDecommissioned, err)
 		}
 		c.mu.Lock()
