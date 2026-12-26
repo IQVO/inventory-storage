@@ -108,3 +108,19 @@ func TestBuildLocationLookup_RefusesWhatLoadConfigRefuses(t *testing.T) {
 		t.Errorf("http without a base URL: err = %v, want FACILITY_LAYOUT_BASE_URL", err)
 	}
 }
+
+func TestLoadConfig_CountShortfallMode(t *testing.T) {
+	for raw, exact := range map[string]bool{"": false, "unit": false, "EXACT": true} {
+		env := validEnv()
+		env["COUNT_SHORTFALL_MODE"] = raw
+		cfg, err := loadConfig(mapEnv(env))
+		if err != nil || cfg.exactShortfall != exact {
+			t.Fatalf("COUNT_SHORTFALL_MODE=%q: exact=%v err=%v, want %v", raw, cfg.exactShortfall, err, exact)
+		}
+	}
+	env := validEnv()
+	env["COUNT_SHORTFALL_MODE"] = "partial"
+	if _, err := loadConfig(mapEnv(env)); err == nil || !strings.Contains(err.Error(), "COUNT_SHORTFALL_MODE") {
+		t.Fatalf("err = %v, want a refusal naming COUNT_SHORTFALL_MODE", err)
+	}
+}

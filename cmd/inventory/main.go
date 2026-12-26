@@ -157,6 +157,7 @@ func run(ctx context.Context) error {
 		return err
 	}
 	server := buildServer(adapters, system.Clock{}, lookup.lookup, lookup.handlingUnits, lookup.locationTypes, lookup.services, reservationMetrics, readiness)
+	server.RunCycleCount.ExactShortfall = cfg.exactShortfall
 	httpServer := &http.Server{
 		Addr:              cfg.httpAddr,
 		Handler:           inboundhttp.NewRouter(server, logger, cfg.serviceName),

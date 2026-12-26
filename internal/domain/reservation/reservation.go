@@ -112,6 +112,31 @@ func NewForLine(id string, sku shared.SKU, quantity shared.Quantity, demandRef s
 	}, nil
 }
 
+// MoveAllocation re-points up to qty of the allocation on stock unit from to
+// stock unit to (ADR 0062): a cycle count split reserved eaches off from. The
+// reservation's quantity and status are unchanged. The moved share names no
+// container. It returns how much moved, zero when from has no allocation here.
+func (r *Reservation) MoveAllocation(from, to string, qty shared.Quantity) shared.Quantity {
+	var moved shared.Quantity
+	next := make([]Allocation, 0, len(r.allocations))
+	for _, a := range r.allocations {
+		if a.StockUnitID != from || !qty.GreaterThan(moved) {
+			next = append(next, a)
+			continue
+		}
+		take := min(a.Quantity, qty-moved)
+		moved += take
+		if a.Quantity.GreaterThan(take) {
+			rest := a
+			rest.Quantity -= take
+			next = append(next, rest)
+		}
+		next = append(next, Allocation{StockUnitID: to, BinID: a.BinID, Quantity: take})
+	}
+	r.allocations = next
+	return moved
+}
+
 // Rehydrate reconstructs a Reservation from persisted state, including the
 // row's current optimistic-concurrency version (ADR 0019). The line number
 // is unknown; see RehydrateForLine.

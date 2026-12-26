@@ -290,7 +290,7 @@ func unitView(u *StockUnit) stockUnitView {
 func (h *unitHarness) actions() map[string]func(*rapid.T) {
 	return map[string]func(*rapid.T){
 		"reserve": h.reserve, "reserveFor": h.reserveFor, "reserveWhole": h.reserveWhole,
-		"release": h.release, "pick": h.pick, "relocateOut": h.relocateOut, "add": h.add,
+		"release": h.release, "pick": h.pick, "relocateOut": h.relocateOut, "splitOff": h.splitOff, "add": h.add,
 		"moveTo": h.moveTo, "unlocate": h.unlocate, "observe": h.observe,
 	}
 }
@@ -344,4 +344,31 @@ func TestStockUnitModelPropCoverage(t *testing.T) {
 	cov := newModelCoverage()
 	rapid.Check(t, func(t *rapid.T) { runStockUnitModel(t, cov) })
 	cov.require(t, string(StateReserved), string(StatePicked), string(StateRemoved), string(StateUnlocated), string(StateHeld))
+}
+
+// splitOff is the exact-shortfall split (ADR 0062): usable eaches leave first,
+// then reserved ones, which the lost unit carries.
+func (h *unitHarness) splitOff(t *rapid.T) {
+	q := anyQty(t, "q", h.m.usable())
+	var want error
+	switch {
+	case q == 0:
+		want = shared.ErrZeroQuantity
+	case h.m.gone():
+		want = h.m.goneErr()
+	case h.m.sealed || q >= h.m.qty:
+		want = ErrUnitNotSplittable
+	}
+	moved := max(0, q-h.m.usable())
+	lost, gotMoved, err := h.u.SplitOffUnlocated("lost", shared.Quantity(q))
+	if want == nil && err == nil && (gotMoved.Int() != moved || lost.Quantity().Int() != q || lost.Reserved().Int() != moved) {
+		t.Fatalf("splitOff(%d): moved=%d lost qty=%d reserved=%d, model moved %d", q, gotMoved, lost.Quantity(), lost.Reserved(), moved)
+	}
+	h.expect(t, "splitOff", err, want, func() {
+		h.m.qty -= q
+		h.m.reserved -= moved
+		if h.m.reserved == 0 && h.m.state == StateReserved {
+			h.m.state = StateAvailable
+		}
+	})
 }

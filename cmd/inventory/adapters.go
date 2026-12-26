@@ -33,9 +33,11 @@ const shutdownDrainTimeout = 10 * time.Second
 // doc comment) and ports.UnitOfWork is an interface with no way to recover
 // the concrete pool from it. It is never nil: Postgres is the only runtime.
 type adapterSet struct {
-	stock           ports.StockRepo
-	locations       ports.LocationRepo
-	reservations    ports.ReservationRepo
+	stock        ports.StockRepo
+	locations    ports.LocationRepo
+	reservations ports.ReservationRepo
+	// allocations is the same repository as reservations (ADR 0062).
+	allocations     ports.AllocationReassigner
 	classifications ports.ProductClassificationRepo
 	publisher       ports.EventPublisher
 	uow             ports.UnitOfWork
@@ -167,12 +169,14 @@ func buildRepos(ctx context.Context, databaseURL, migrationsDatabaseURL, migrati
 // postgresRepos is the repository set over pool, without its close.
 func postgresRepos(pool *pgxpool.Pool) adapterSet {
 	stockRepo := postgres.NewStockRepo(pool)
+	reservationRepo := postgres.NewReservationRepo(pool)
 	return adapterSet{
+		allocations:         reservationRepo,
 		stock:               stockRepo,
 		containerStock:      stockRepo,
 		totes:               postgres.NewToteRepo(pool),
 		locations:           postgres.NewLocationRepo(pool),
-		reservations:        postgres.NewReservationRepo(pool),
+		reservations:        reservationRepo,
 		classifications:     postgres.NewProductClassificationRepo(pool),
 		transfers:           postgres.NewTransferAllocationRepo(pool),
 		transferReceipts:    postgres.NewTransferReceiptRepo(pool),

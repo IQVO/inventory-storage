@@ -67,6 +67,18 @@ type ReservationRepo interface {
 	NextID(ctx context.Context) (string, error)
 }
 
+// AllocationReassigner is what an exact cycle count shortfall needs of the
+// reservation store (ADR 0062): find who holds a stock unit and rewrite their
+// allocations.
+type AllocationReassigner interface {
+	// FindActiveByStockUnit returns the ACTIVE reservations with an
+	// allocation on stockUnitID, newest first (created_at, id descending).
+	FindActiveByStockUnit(ctx context.Context, stockUnitID string) ([]*reservation.Reservation, error)
+	// SaveAllocations replaces r's allocation rows, version-guarded like
+	// ReservationRepo.Save.
+	SaveAllocations(ctx context.Context, r *reservation.Reservation) error
+}
+
 // EventPublisher publishes domain events. Adapters may log them, buffer
 // them, or forward them to a broker (e.g. Kafka).
 type EventPublisher interface {
