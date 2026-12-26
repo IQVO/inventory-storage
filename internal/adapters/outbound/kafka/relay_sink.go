@@ -4,6 +4,8 @@ import (
 	"context"
 
 	kafkago "github.com/segmentio/kafka-go"
+
+	"github.com/claudioed/inventory-storage/internal/adapters/kafka/producespan"
 )
 
 // RelaySink is the outbox relay's Sink (postgres.OutboxRelay): it wraps a
@@ -41,10 +43,18 @@ func (s *RelaySink) Send(ctx context.Context, msgs ...Encoded) error {
 		return nil
 	}
 	out := make([]kafkago.Message, len(msgs))
+	ends := make([]func(error), len(msgs))
 	for i, m := range msgs {
-		out[i] = kafkago.Message{Topic: m.Topic, Key: m.Key, Value: m.Value, Headers: m.Headers}
+		// One producer span per message, a child of the request that stored
+		// the outbox row.
+		msg := kafkago.Message{Topic: m.Topic, Key: m.Key, Value: m.Value, Headers: m.Headers}
+		out[i], ends[i] = producespan.Start(producespan.Remote(ctx, m.Headers), m.Topic, msg)
 	}
-	return s.writer.WriteMessages(ctx, out...)
+	err := s.writer.WriteMessages(ctx, out...)
+	for _, end := range ends {
+		end(err)
+	}
+	return err
 }
 
 // Close releases the underlying Kafka writer.

@@ -18,6 +18,7 @@ import (
 	kafkaadapter "github.com/claudioed/inventory-storage/internal/adapters/outbound/kafka"
 	"github.com/claudioed/inventory-storage/internal/adapters/outbound/postgres"
 	"github.com/claudioed/inventory-storage/internal/adapters/outbound/system"
+	"github.com/claudioed/inventory-storage/internal/application/errdesc"
 	"github.com/claudioed/inventory-storage/internal/application/ports"
 	"github.com/claudioed/inventory-storage/internal/application/usecases"
 	"github.com/claudioed/inventory-storage/internal/domain/shared"
@@ -170,7 +171,7 @@ func startBinLevelResync(ctx context.Context, logger *slog.Logger, enabled bool,
 		release, ok, err := lock.TryLock(runCtx)
 		switch {
 		case err != nil:
-			logger.Error("startup bin level resync skipped: could not take its lock; run "+resyncCommand+" if consumers miss levels", "error", err)
+			logger.Error("startup bin level resync skipped: could not take its lock; run "+resyncCommand+" if consumers miss levels", "error", errdesc.Line(err))
 			return
 		case !ok:
 			logger.Info("startup bin level resync skipped: another replica holds its lock", "lock_key", startupResyncLockKey)
@@ -196,7 +197,7 @@ func logResync(logger *slog.Logger, what string, res usecases.ResyncResult, err 
 	attrs := []any{"emitted", res.Emitted, "skipped", res.Skipped, "batches", res.Batches}
 	switch {
 	case err != nil:
-		logger.Error(what+" failed: consumers may still miss bin levels; re-run "+resyncCommand, append(attrs, "error", err)...)
+		logger.Error(what+" failed: consumers may still miss bin levels; re-run "+resyncCommand, append(attrs, "error", errdesc.Line(err))...)
 	case res.Truncated:
 		logger.Error(what+" stopped at its cap with pairs left: run "+resyncCommand+" to finish", append(attrs, "max_pairs", startupResyncMaxPairs)...)
 	default:

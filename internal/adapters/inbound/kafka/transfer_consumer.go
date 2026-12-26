@@ -17,6 +17,8 @@ import (
 	kafkago "github.com/segmentio/kafka-go"
 
 	"github.com/claudioed/inventory-storage/internal/adapters/kafka/cloudevents"
+	"github.com/claudioed/inventory-storage/internal/adapters/kafka/consumespan"
+	"github.com/claudioed/inventory-storage/internal/adapters/kafka/safeerr"
 	"github.com/claudioed/inventory-storage/internal/application/usecases"
 	"github.com/claudioed/inventory-storage/internal/domain/shared"
 )
@@ -183,7 +185,9 @@ func (c *Consumer) Run(ctx context.Context) error {
 // capped backoff. It reports false only when ctx is done first.
 func (c *Consumer) settle(ctx context.Context, msg kafkago.Message) bool {
 	for attempt := 1; ; attempt++ {
-		err := c.Handle(ctx, msg)
+		spanCtx, err := consumespan.Process(ctx, consumerTracerName, msg, true, func(ctx context.Context) error {
+			return c.Handle(ctx, msg)
+		})
 		if err == nil {
 			return true
 		}
@@ -192,12 +196,12 @@ func (c *Consumer) settle(ctx context.Context, msg kafkago.Message) bool {
 			// malformed or the envelope invalid — a retry cannot fix
 			// it, and blocking the partition would wedge every
 			// later transfer.
-			c.Logger.ErrorContext(ctx, "transfer allocation command permanently unhandleable; committing past it",
+			c.Logger.ErrorContext(spanCtx, "transfer allocation command permanently unhandleable; committing past it",
 				"error", sanitizeErr(err), "partition", msg.Partition, "offset", msg.Offset)
 			return true
 		}
 		// Transient (DB/tx failure): retry the SAME message.
-		c.Logger.WarnContext(ctx, "transfer allocation command handling failed; retrying same message",
+		c.Logger.WarnContext(spanCtx, "transfer allocation command handling failed; retrying same message",
 			"error", sanitizeErr(err), "attempt", attempt, "partition", msg.Partition, "offset", msg.Offset)
 		select {
 		case <-ctx.Done():
@@ -212,8 +216,9 @@ func (c *Consumer) settle(ctx context.Context, msg kafkago.Message) bool {
 // (not CloudEvents, unknown type, malformed payload, command validation)
 // are logged and returned as nil, per the error-classification rule.
 func (c *Consumer) Handle(ctx context.Context, msg kafkago.Message) error {
-	e, err := cloudevents.Decode(msg.Value)
+	e, err := safeerr.Decode(msg.Value)
 	if err != nil {
+		consumespan.Skipped(ctx)
 		c.Logger.WarnContext(ctx, "skipping transfer message that is not a valid CloudEvent",
 			"partition", msg.Partition, "offset", msg.Offset, "error", sanitizeErr(err))
 		return nil
@@ -235,7 +240,8 @@ func (c *Consumer) Handle(ctx context.Context, msg kafkago.Message) error {
 // partition/offset in log lines.
 func (c *Consumer) handleAllocate(ctx context.Context, e ce.Event, msg kafkago.Message) error {
 	var data commandData
-	if err := e.DataAs(&data); err != nil {
+	if err := safeerr.DataAs(e, &data); err != nil {
+		consumespan.Skipped(ctx)
 		c.Logger.WarnContext(ctx, "skipping TransferAllocationRequested with undecodable payload",
 			"id", sanitizeLog(e.ID()), "partition", msg.Partition, "offset", msg.Offset, "error", sanitizeErr(err))
 		return nil
@@ -243,18 +249,21 @@ func (c *Consumer) handleAllocate(ctx context.Context, e ce.Event, msg kafkago.M
 
 	site, err := shared.NewSiteID(data.OriginSiteID)
 	if err != nil {
+		consumespan.Skipped(ctx)
 		c.Logger.WarnContext(ctx, "skipping TransferAllocationRequested with invalid origin_site_id",
 			"id", sanitizeLog(e.ID()), "origin_site_id", sanitizeLog(data.OriginSiteID), "error", sanitizeErr(err))
 		return nil
 	}
 	sku, err := shared.NewSKU(data.SKU)
 	if err != nil {
+		consumespan.Skipped(ctx)
 		c.Logger.WarnContext(ctx, "skipping TransferAllocationRequested with invalid sku",
 			"id", sanitizeLog(e.ID()), "sku", sanitizeLog(data.SKU), "error", sanitizeErr(err))
 		return nil
 	}
 	qty, err := shared.NewPositiveQuantity(data.Quantity)
 	if err != nil {
+		consumespan.Skipped(ctx)
 		c.Logger.WarnContext(ctx, "skipping TransferAllocationRequested with non-positive quantity",
 			"id", sanitizeLog(e.ID()), "quantity", data.Quantity, "error", sanitizeErr(err))
 		return nil
@@ -270,6 +279,7 @@ func (c *Consumer) handleAllocate(ctx context.Context, e ce.Event, msg kafkago.M
 	if err != nil {
 		if isDeterministic(err) {
 			// Command-level validation failure: deterministic poison.
+			consumespan.Skipped(ctx)
 			c.Logger.WarnContext(ctx, "transfer allocation command rejected as malformed; committing past it",
 				"id", sanitizeLog(e.ID()), "transfer_line_id", sanitizeLog(data.TransferLineID), "error", sanitizeErr(err))
 			return nil
@@ -305,13 +315,15 @@ func (c *Consumer) handleRelease(ctx context.Context, e ce.Event, msg kafkago.Me
 	if c.Release == nil {
 		// A wiring bug, not a retryable failure: the composition root
 		// always wires the release handler.
+		consumespan.Skipped(ctx)
 		c.Logger.ErrorContext(ctx, "transfer allocation release command arrived but no release handler is wired; committing past it",
 			"id", sanitizeLog(e.ID()), "partition", msg.Partition, "offset", msg.Offset)
 		return nil
 	}
 
 	var data releaseCommandData
-	if err := e.DataAs(&data); err != nil {
+	if err := safeerr.DataAs(e, &data); err != nil {
+		consumespan.Skipped(ctx)
 		c.Logger.WarnContext(ctx, "skipping TransferAllocationReleaseRequested with undecodable payload",
 			"id", sanitizeLog(e.ID()), "partition", msg.Partition, "offset", msg.Offset, "error", sanitizeErr(err))
 		return nil
@@ -319,18 +331,21 @@ func (c *Consumer) handleRelease(ctx context.Context, e ce.Event, msg kafkago.Me
 
 	site, err := shared.NewSiteID(data.OriginSiteID)
 	if err != nil {
+		consumespan.Skipped(ctx)
 		c.Logger.WarnContext(ctx, "skipping TransferAllocationReleaseRequested with invalid origin_site_id",
 			"id", sanitizeLog(e.ID()), "origin_site_id", sanitizeLog(data.OriginSiteID), "error", sanitizeErr(err))
 		return nil
 	}
 	sku, err := shared.NewSKU(data.SKU)
 	if err != nil {
+		consumespan.Skipped(ctx)
 		c.Logger.WarnContext(ctx, "skipping TransferAllocationReleaseRequested with invalid sku",
 			"id", sanitizeLog(e.ID()), "sku", sanitizeLog(data.SKU), "error", sanitizeErr(err))
 		return nil
 	}
 	qty, err := shared.NewPositiveQuantity(data.Quantity)
 	if err != nil {
+		consumespan.Skipped(ctx)
 		c.Logger.WarnContext(ctx, "skipping TransferAllocationReleaseRequested with non-positive quantity",
 			"id", sanitizeLog(e.ID()), "quantity", data.Quantity, "error", sanitizeErr(err))
 		return nil

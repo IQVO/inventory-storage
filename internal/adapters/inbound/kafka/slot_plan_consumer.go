@@ -8,7 +8,8 @@ import (
 
 	kafkago "github.com/segmentio/kafka-go"
 
-	"github.com/claudioed/inventory-storage/internal/adapters/kafka/cloudevents"
+	"github.com/claudioed/inventory-storage/internal/adapters/kafka/consumespan"
+	"github.com/claudioed/inventory-storage/internal/adapters/kafka/safeerr"
 	"github.com/claudioed/inventory-storage/internal/application/usecases"
 	"github.com/claudioed/inventory-storage/internal/domain/allocation"
 )
@@ -82,8 +83,9 @@ func (c *SlotPlanConsumer) Run(ctx context.Context) error {
 // Handle decodes and applies one message. It returns an error ONLY for a
 // transient failure; anything deterministic is logged and returns nil.
 func (c *SlotPlanConsumer) Handle(ctx context.Context, msg kafkago.Message) error {
-	e, err := cloudevents.Decode(msg.Value)
+	e, err := safeerr.Decode(msg.Value)
 	if err != nil {
+		consumespan.Skipped(ctx)
 		c.Logger.WarnContext(ctx, "skipping slotting-optimization message that is not a valid CloudEvent",
 			"partition", msg.Partition, "offset", msg.Offset, "error", sanitizeErr(err))
 		return nil
@@ -92,7 +94,8 @@ func (c *SlotPlanConsumer) Handle(ctx context.Context, msg kafkago.Message) erro
 		return nil
 	}
 	var data slotPlanApprovedData
-	if err := e.DataAs(&data); err != nil {
+	if err := safeerr.DataAs(e, &data); err != nil {
+		consumespan.Skipped(ctx)
 		c.Logger.WarnContext(ctx, "skipping slotting-optimization SlotPlanApproved with undecodable payload",
 			"id", sanitizeLog(e.ID()), "partition", msg.Partition, "offset", msg.Offset, "error", sanitizeErr(err))
 		return nil
@@ -106,6 +109,7 @@ func (c *SlotPlanConsumer) Handle(ctx context.Context, msg kafkago.Message) erro
 	})
 	if err != nil {
 		if errors.Is(err, usecases.ErrMalformedSlotPlan) {
+			consumespan.Skipped(ctx)
 			c.Logger.WarnContext(ctx, "skipping invalid slotting-optimization slot plan",
 				"id", sanitizeLog(e.ID()), "plan_id", sanitizeLog(data.PlanID), "site_id", sanitizeLog(data.SiteID), "error", sanitizeErr(err))
 			return nil

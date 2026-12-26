@@ -74,7 +74,7 @@ type ReportsRESTClient struct {
 // at baseURL. A nil httpClient falls back to a client with a sane timeout.
 func NewReportsRESTClient(baseURL string, httpClient *http.Client) *ReportsRESTClient {
 	if httpClient == nil {
-		httpClient = &http.Client{Timeout: 10 * time.Second}
+		httpClient = &http.Client{Timeout: 10 * time.Second, Transport: tracedTransport(http.DefaultTransport)}
 	}
 	return &ReportsRESTClient{baseURL: baseURL, http: httpClient}
 }

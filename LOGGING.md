@@ -40,7 +40,7 @@ Example:
 - `cmd/inventory/main.go`: builds the process-wide `*slog.Logger` via
   `newLogger(LOG_LEVEL)` and calls `slog.SetDefault(logger)` as the first
   step of `run()`. Startup/shutdown and adapter-wiring messages use it.
-- `internal/adapters/inbound/http/logging.go`: `RequestLogger` chi
+- `internal/adapters/httpobs/logging.go`: `RequestLogger` chi
   middleware logs every HTTP request (method, path, status, duration_ms,
   bytes, request_id) at `Info`, or `Error` for 5xx responses. Installed in
   `NewRouter` after `middleware.RequestID` and before `middleware.Recoverer`.

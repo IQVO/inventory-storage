@@ -366,7 +366,7 @@ func TestProblemClassificationMatchesTheRESTAdapter(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.slug, func(t *testing.T) {
-			p := problemFromUseCase(tc.err)
+			p := problemFromUseCase(context.Background(), tc.err)
 			if p.Status != tc.status || p.Type != problemTypeBase+tc.slug || p.Title == "" || p.Detail == "" {
 				t.Fatalf("problem = %+v, want %d %s", p, tc.status, tc.slug)
 			}
@@ -378,7 +378,7 @@ func TestProblemClassificationMatchesTheRESTAdapter(t *testing.T) {
 // failure (say, a database error naming a DSN) is a 500 problem whose detail is
 // adapter-owned text, never the raw error.
 func TestInternalFailuresAreAnsweredWithoutLeakingTheCause(t *testing.T) {
-	p := problemFromUseCase(errors.New(`dial tcp 10.0.0.9:5432: password authentication failed for user "inventory"`))
+	p := problemFromUseCase(context.Background(), errors.New(`dial tcp 10.0.0.9:5432: password authentication failed for user "inventory"`))
 	if p.Status != http.StatusInternalServerError || p.Type != problemTypeBase+"internal-error" {
 		t.Fatalf("problem = %+v, want 500 internal-error", p)
 	}

@@ -8,6 +8,8 @@ import (
 	"time"
 
 	kafkago "github.com/segmentio/kafka-go"
+
+	"github.com/claudioed/inventory-storage/internal/adapters/kafka/consumespan"
 )
 
 // runConsumer is the shared at-least-once Run loop of the cross-context
@@ -40,12 +42,15 @@ func runConsumer(
 
 		attempt := 0
 		for {
-			err := handle(ctx, msg)
+			// spanCtx gives the retry line the failed attempt's trace_id.
+			spanCtx, err := consumespan.Process(ctx, consumerTracerName, msg, true, func(ctx context.Context) error {
+				return handle(ctx, msg)
+			})
 			if err == nil {
 				break
 			}
 			attempt++
-			logger.WarnContext(ctx, label+" handling failed; retrying same message",
+			logger.WarnContext(spanCtx, label+" handling failed; retrying same message",
 				"error", sanitizeErr(err), "attempt", attempt, "partition", msg.Partition, "offset", msg.Offset)
 			select {
 			case <-ctx.Done():

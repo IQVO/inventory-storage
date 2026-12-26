@@ -202,7 +202,7 @@ func TestCountOverageProblemClassificationMatchesTheRESTAdapter(t *testing.T) {
 		{usecases.ErrHazmatClassIncompatible, 409, "hazmat-class-incompatible"},
 		{usecases.ErrAutomatedStorageRequiresContainer, 409, "automated-storage-requires-container"},
 	} {
-		p := problemFromUseCase(tc.err)
+		p := problemFromUseCase(context.Background(), tc.err)
 		if p.Status != tc.status || p.Type != problemTypeBase+tc.slug || p.Title == "" {
 			t.Errorf("%s = %+v, want %d", tc.slug, p, tc.status)
 		}

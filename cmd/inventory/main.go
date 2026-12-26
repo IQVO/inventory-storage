@@ -32,6 +32,7 @@ import (
 	kafkaadapter "github.com/claudioed/inventory-storage/internal/adapters/outbound/kafka"
 	"github.com/claudioed/inventory-storage/internal/adapters/outbound/system"
 	"github.com/claudioed/inventory-storage/internal/adapters/outbound/telemetry"
+	"github.com/claudioed/inventory-storage/internal/application/errdesc"
 )
 
 func main() {
@@ -40,13 +41,13 @@ func main() {
 	var err error
 	if len(os.Args) > 1 && os.Args[1] == resyncCommand {
 		// One-shot operator run (ADR 0056): enqueue the levels and exit.
-		err = runResyncCommand(ctx, os.Args[2:], os.Getenv, newLogger(os.Getenv("LOG_LEVEL")))
+		err = runResyncJob(ctx, os.Args[2:])
 	} else {
 		err = run(ctx)
 	}
 	stop()
 	if err != nil {
-		slog.Error("service exited with error", "error", err)
+		slog.Error("service exited with error", "error", errdesc.Line(err))
 		os.Exit(1)
 	}
 }

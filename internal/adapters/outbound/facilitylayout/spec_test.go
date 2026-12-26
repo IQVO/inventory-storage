@@ -58,7 +58,28 @@ func TestPinnedSpecDeclaresTheRouteTheClientCalls(t *testing.T) {
 	}
 }
 
-// R2 part 1: the spec's own 200 example validates against its own
+// responseExamples returns every example of a media type: the single
+// `example`, or each named entry of `examples`. changed because: the
+// producer's 200 response now carries named examples, so reading only
+// `example` saw nil.
+func responseExamples(t *testing.T, media *openapi3.MediaType) map[string]any {
+	t.Helper()
+	out := map[string]any{}
+	if media.Example != nil {
+		out["example"] = media.Example
+	}
+	for name, ref := range media.Examples {
+		if ref != nil && ref.Value != nil {
+			out[name] = ref.Value.Value
+		}
+	}
+	if len(out) == 0 {
+		t.Fatal("200 response declares no example")
+	}
+	return out
+}
+
+// R2 part 1: the spec's own 200 examples validate against its own
 // LocationClassification schema (a broken producer example is a contract
 // bug worth surfacing here, not at the first consumer).
 func TestPinnedSpecExampleSatisfiesItsSchema(t *testing.T) {
@@ -66,33 +87,39 @@ func TestPinnedSpecExampleSatisfiesItsSchema(t *testing.T) {
 	if media == nil || media.Schema == nil {
 		t.Fatal("200 response lacks an application/json schema")
 	}
-	if err := media.Schema.Value.VisitJSON(media.Example); err != nil {
-		t.Fatalf("spec example violates LocationClassification: %v", err)
+	for name, example := range responseExamples(t, media) {
+		if err := media.Schema.Value.VisitJSON(example); err != nil {
+			t.Fatalf("spec example %q violates LocationClassification: %v", name, err)
+		}
 	}
 }
 
-// R2 part 2 + R3 happy path: the spec's example round-trips through the
-// REAL client over a real httptest gateway — decode, temperature-class
+// R2 part 2 + R3 happy path: each of the spec's examples round-trips through
+// the REAL client over a real httptest gateway: decode, temperature-class
 // parsing and all.
 func TestClientDecodesThePinnedSpecExample(t *testing.T) {
-	example := classificationOperation(t).Responses.Status(200).Value.Content["application/json"].Example
-	body, err := json.Marshal(example)
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write(body)
-	}))
-	defer srv.Close()
+	media := classificationOperation(t).Responses.Status(200).Value.Content["application/json"]
+	for name, example := range responseExamples(t, media) {
+		t.Run(name, func(t *testing.T) {
+			body, err := json.Marshal(example)
+			if err != nil {
+				t.Fatal(err)
+			}
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write(body)
+			}))
+			defer srv.Close()
 
-	got, err := NewClient(srv.URL, srv.Client()).GetSlotAttributes(t.Context(), shared.BinId("WH1-STOR-FRZ-A07-03-02-B"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := example.(map[string]any)
-	if !got.Known || got.Hazmat != want["hazmat"] {
-		t.Fatalf("attributes = %+v (example %v)", got, want)
+			got, err := NewClient(srv.URL, srv.Client()).GetSlotAttributes(t.Context(), shared.BinId("WH1-STOR-FRZ-A07-03-02-B"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := example.(map[string]any)
+			if !got.Known || got.Hazmat != want["hazmat"] {
+				t.Fatalf("attributes = %+v (example %v)", got, want)
+			}
+		})
 	}
 }
 

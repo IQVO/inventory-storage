@@ -1,15 +1,13 @@
 package a2a
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"strings"
 	"time"
-
-	"encoding/json"
-
-	"context"
 
 	"github.com/claudioed/inventory-storage/internal/application/usecases"
 	"github.com/claudioed/inventory-storage/internal/domain/shared"
@@ -92,13 +90,13 @@ func (d Deps) listCountOverages(ctx context.Context, rawArgs json.RawMessage) (s
 	if b := strings.TrimSpace(args.BinId); b != "" {
 		bin, err := shared.NewBinId(b)
 		if err != nil {
-			return skillResult{}, problemFromUseCase(err)
+			return skillResult{}, problemFromUseCase(ctx, err)
 		}
 		q.BinID = bin
 	}
 	overages, err := d.ListCountOverages.Execute(ctx, q)
 	if err != nil {
-		return skillResult{}, problemFromUseCase(err)
+		return skillResult{}, problemFromUseCase(ctx, err)
 	}
 	items := make([]countOverage, 0, len(overages))
 	for _, o := range overages {
@@ -127,19 +125,19 @@ func (d Deps) reconcileCountOverage(ctx context.Context, rawArgs json.RawMessage
 	}
 	decision, err := stock.ParseOverageDecision(args.Decision)
 	if err != nil {
-		return skillResult{}, problemFromUseCase(err)
+		return skillResult{}, problemFromUseCase(ctx, err)
 	}
 	var sku shared.SKU
 	if s := strings.TrimSpace(args.SKU); s != "" {
 		if sku, err = shared.NewSKU(s); err != nil {
-			return skillResult{}, problemFromUseCase(err)
+			return skillResult{}, problemFromUseCase(ctx, err)
 		}
 	}
 	o, err := d.ReconcileCountOverage.Execute(ctx, usecases.ReconcileCountOverageCommand{
 		OverageID: args.OverageID, Decision: decision, SKU: sku, Note: args.Note,
 	})
 	if err != nil {
-		return skillResult{}, problemFromUseCase(err)
+		return skillResult{}, problemFromUseCase(ctx, err)
 	}
 	dto := toCountOverage(o)
 	return skillResult{

@@ -2,6 +2,8 @@ package facilitycache
 
 import (
 	"strings"
+
+	"github.com/claudioed/inventory-storage/internal/adapters/kafka/safeerr"
 )
 
 // Event-derived values (CloudEvent ids, types, subjects, payload fields, decode
@@ -18,5 +20,5 @@ func sanitizeErr(err error) string {
 	if err == nil {
 		return ""
 	}
-	return sanitizeLog(err.Error())
+	return sanitizeLog(safeerr.Text(err))
 }
