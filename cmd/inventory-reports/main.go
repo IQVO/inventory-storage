@@ -21,6 +21,7 @@ import (
 	"github.com/claudioed/inventory-storage/internal/adapters/outbound/analyticsstore"
 	"github.com/claudioed/inventory-storage/internal/adapters/outbound/bootretry"
 	"github.com/claudioed/inventory-storage/internal/adapters/outbound/telemetry"
+	"github.com/claudioed/inventory-storage/internal/application/errdesc"
 )
 
 // telemetryFlushTimeout bounds the final export attempt on shutdown, matching
@@ -32,7 +33,7 @@ var errMissingAnalyticsURL = errors.New("ANALYTICS_DATABASE_URL is required")
 
 func main() {
 	if err := run(); err != nil {
-		slog.Error("inventory-reports exited with error", "error", err)
+		slog.Error("inventory-reports exited with error", "error", errdesc.Safe(err))
 		os.Exit(1)
 	}
 }

@@ -29,6 +29,7 @@ import (
 	outboundkafka "github.com/claudioed/inventory-storage/internal/adapters/outbound/kafka"
 	"github.com/claudioed/inventory-storage/internal/adapters/outbound/postgres"
 	"github.com/claudioed/inventory-storage/internal/adapters/outbound/telemetry"
+	"github.com/claudioed/inventory-storage/internal/application/errdesc"
 )
 
 // telemetryFlushTimeout bounds the final export attempt on shutdown, matching
@@ -84,7 +85,7 @@ func main() {
 	err := run(ctx)
 	stop()
 	if err != nil {
-		slog.Error("inventory-projector exited with error", "error", err)
+		slog.Error("inventory-projector exited with error", "error", errdesc.Safe(err))
 		os.Exit(1)
 	}
 }
@@ -228,7 +229,7 @@ func serveUntilDone(ctx context.Context, logger *slog.Logger, runConsumer func(c
 	case err := <-consumerDone:
 		consumerExited = true
 		consumerErr = fmt.Errorf("analytics consumer stopped: %w", errors.Join(err, errConsumerStopped))
-		logger.Error("analytics consumer stopped", "error", err)
+		logger.Error("analytics consumer stopped", "error", errdesc.Safe(err))
 	}
 
 	readiness.SetNotReady()

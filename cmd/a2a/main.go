@@ -41,6 +41,7 @@ import (
 	"github.com/claudioed/inventory-storage/internal/adapters/outbound/postgres"
 	"github.com/claudioed/inventory-storage/internal/adapters/outbound/system"
 	"github.com/claudioed/inventory-storage/internal/adapters/outbound/telemetry"
+	"github.com/claudioed/inventory-storage/internal/application/errdesc"
 	"github.com/claudioed/inventory-storage/internal/application/ports"
 	"github.com/claudioed/inventory-storage/internal/application/usecases"
 )
@@ -115,7 +116,7 @@ func loadConfig(get func(string) string) (a2aConfig, error) {
 
 func main() {
 	if err := run(); err != nil {
-		slog.Error("a2a agent exited with error", "error", err)
+		slog.Error("a2a agent exited with error", "error", errdesc.Safe(err))
 		os.Exit(1)
 	}
 }
