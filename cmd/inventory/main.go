@@ -32,6 +32,7 @@ import (
 	kafkaadapter "github.com/claudioed/inventory-storage/internal/adapters/outbound/kafka"
 	"github.com/claudioed/inventory-storage/internal/adapters/outbound/system"
 	"github.com/claudioed/inventory-storage/internal/adapters/outbound/telemetry"
+	"github.com/claudioed/inventory-storage/internal/application/errdesc"
 )
 
 func main() {
@@ -46,7 +47,7 @@ func main() {
 	}
 	stop()
 	if err != nil {
-		slog.Error("service exited with error", "error", err)
+		slog.Error("service exited with error", "error", errdesc.Line(err))
 		os.Exit(1)
 	}
 }

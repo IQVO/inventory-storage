@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+
+	"github.com/claudioed/inventory-storage/internal/application/errdesc"
 )
 
 // deathsKey carries the channel on which a background worker reports that it
@@ -23,7 +25,7 @@ func withDeaths(ctx context.Context) (context.Context, chan error) {
 // the orchestrator restarts the pod instead of leaving it serving without the
 // consumer. Never blocks: a full channel already holds enough reports.
 func workerDied(ctx context.Context, logger *slog.Logger, name string, err error) {
-	logger.Error(name+" stopped", "error", err)
+	logger.Error(name+" stopped", "error", errdesc.Line(err))
 	deaths, ok := ctx.Value(deathsKey{}).(chan error)
 	if !ok {
 		return

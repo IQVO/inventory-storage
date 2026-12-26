@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/claudioed/inventory-storage/internal/application/errdesc"
 	"github.com/claudioed/inventory-storage/internal/application/usecases"
 	"github.com/claudioed/inventory-storage/internal/domain/location"
 	"github.com/claudioed/inventory-storage/internal/domain/reservation"
@@ -137,6 +138,6 @@ func problemFromUseCase(ctx context.Context, err error) *problem {
 			return &problem{Type: problemTypeBase + c.slug, Title: c.title, Detail: err.Error(), Status: c.status}
 		}
 	}
-	slog.ErrorContext(ctx, "a2a skill failed", "error", logReplacer.Replace(err.Error()))
+	slog.ErrorContext(ctx, "a2a skill failed", "error", logReplacer.Replace(errdesc.Safe(err)))
 	return &problem{Type: problemTypeBase + "internal-error", Title: "An unexpected internal error occurred", Detail: "the skill failed; see server logs", Status: http.StatusInternalServerError}
 }
