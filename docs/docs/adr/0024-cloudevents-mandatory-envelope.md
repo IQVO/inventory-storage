@@ -112,6 +112,8 @@ Entity segments are the ones already catalogued in `apis/asyncapi.yaml`:
 | `warehouse.inventory.events` | `com.warehouse.wms.inventory-storage.bin.CountOverageReconciled` (ADR 0057) | bin id |
 | `warehouse.inventory.events` | `com.warehouse.wms.inventory-storage.bin.CountOverageRejected` (ADR 0057) | bin id |
 | `warehouse.inventory.events` | `com.warehouse.wms.inventory-storage.stock.StagedHoldShortfall` (ADR 0058) | SKU |
+| `warehouse.inventory.events` | `com.warehouse.wms.inventory-storage.count.CountTaskRaised` (ADR 0063) | bin id |
+| `warehouse.inventory.events` | `com.warehouse.wms.inventory-storage.count.CountTaskCompleted` (ADR 0063) | bin id |
 | `warehouse.inventory.analytics` | `com.warehouse.wms.inventory-storage.stock.StockReceived` | SKU |
 | `warehouse.inventory.analytics` | `com.warehouse.wms.inventory-storage.stock.ItemStowed` | SKU |
 | `warehouse.inventory.analytics` | `com.warehouse.wms.inventory-storage.stock.ItemUnlocated` | stock unit id |

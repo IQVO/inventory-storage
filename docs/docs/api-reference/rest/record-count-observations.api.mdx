@@ -1,0 +1,70 @@
+---
+id: record-count-observations
+title: "Compare observed bin quantities with the ledger"
+description: "Compares each bin-wide observed quantity with the located quantity of the bin and answers only the differences (ADR 0063). It never adjusts stock. A task is raised for a difference only when the site policy has `observationRecount`."
+sidebar_label: "Compare observed bin quantities with the ledger"
+hide_title: true
+hide_table_of_contents: true
+api: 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
+sidebar_class_name: "post api-method"
+info_path: docs/api-reference/rest/inventory-storage-api
+custom_edit_url: null
+hide_send_button: true
+---
+
+import MethodEndpoint from "@theme/ApiExplorer/MethodEndpoint";
+import ParamsDetails from "@theme/ParamsDetails";
+import RequestSchema from "@theme/RequestSchema";
+import StatusCodes from "@theme/StatusCodes";
+import OperationTabs from "@theme/OperationTabs";
+import TabItem from "@theme/TabItem";
+import Heading from "@theme/Heading";
+import Translate from "@docusaurus/Translate";
+
+<Heading
+  as={"h1"}
+  className={"openapi__heading"}
+  children={"Compare observed bin quantities with the ledger"}
+>
+</Heading>
+
+<MethodEndpoint
+  method={"post"}
+  path={"/count-observations"}
+  context={"endpoint"}
+>
+  
+</MethodEndpoint>
+
+
+
+Compares each bin-wide observed quantity with the located quantity of the bin and answers only the differences (ADR 0063). It never adjusts stock. A task is raised for a difference only when the site policy has `observationRecount`.
+
+<Heading
+  id={"request"}
+  as={"h2"}
+  className={"openapi-tabs__heading"}
+>
+  <Translate id="theme.openapi.request.title">Request</Translate>
+</Heading>
+
+<ParamsDetails
+  {...require("./record-count-observations.ParamsDetails.json")}
+>
+  
+</ParamsDetails>
+
+<RequestSchema
+  {...require("./record-count-observations.RequestSchema.json")}
+>
+  
+</RequestSchema>
+
+<StatusCodes
+  {...require("./record-count-observations.StatusCodes.json")}
+>
+  
+</StatusCodes>
+
+
+      

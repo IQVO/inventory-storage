@@ -112,6 +112,8 @@ type world struct {
 	overage overageWorld
 	// exactShortfall switches the cycle count to the exact mode (ADR 0062).
 	exactShortfall func()
+	// counts holds the count programme wiring (features_count_test.go, ADR 0063).
+	counts countWorld
 }
 
 // start builds the composition root the way cmd/inventory does, but with the
@@ -155,6 +157,7 @@ func (w *world) start() {
 	w.wireOutOfService(s)
 	w.wireOverages(s)
 	w.wireShortfall(s, reservationRepo)
+	w.wireCounts(s)
 	w.status = 0
 	w.body = nil
 	w.headers = nil
@@ -773,6 +776,7 @@ func InitializeScenario(sc *godog.ScenarioContext) {
 	w.registerTransferSagaSteps(sc)
 	w.registerRuleSteps(sc)
 	w.registerShortfallSteps(sc)
+	w.registerCountSteps(sc)
 	w.registerToteSteps(sc)
 	w.registerOutOfServiceSteps(sc)
 	w.registerToteFieldSteps(sc)

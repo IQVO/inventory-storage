@@ -115,6 +115,9 @@ the one-shot `republish-product-classifications` backfill re-emits it
    `CountOverageReconciled`; REJECT books nothing (`CountOverageRejected`);
    one UnitOfWork; a decided overage is `ErrCountOverageClosed` (409).
    `ListCountOverages` reads them
+7c. `CountTasks` (ADR 0063): raise/list count tasks, per-site count policy,
+   observations, cadence sweep; a task never moves stock, the bin's cycle
+   count completes it; triggers off by default and only in exact shortfall mode
 8. `ApplyProductClassification(eventId, sku, handlingTags, temperatureClass?,
    dotHazardClass?, classificationSource, version)` -> the product-master
    consumer's use case (ADR-0034): claims the CloudEvents id in

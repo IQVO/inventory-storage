@@ -28,7 +28,7 @@ type countOverageRejectedData struct {
 	Decision string `json:"decision"`
 }
 
-// encodeCountOverageEvent is the last link of the encoder chain: it maps a
+// encodeCountOverageEvent is a link of the encoder chain: it maps a
 // count-overage event onto its wire data payload, Kafka key and entity
 // segment; any other event is outside this publisher's contract (nil data, nil
 // error).
@@ -44,5 +44,5 @@ func encodeCountOverageEvent(event shared.DomainEvent) (data any, key, entity st
 			OverageID: e.OverageID, BinID: e.BinID.String(), SKU: e.SKU.String(), Quantity: e.Quantity.Int(), Decision: e.Decision,
 		}, e.BinID.String(), binEntity, nil
 	}
-	return nil, "", "", nil
+	return encodeCountTaskEvent(event)
 }

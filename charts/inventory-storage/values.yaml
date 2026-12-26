@@ -223,6 +223,9 @@ config:
   # unit it touches wholly UNLOCATED. exact: only the missing quantity, by
   # splitting the unit. Anything else is refused at boot.
   countShortfallMode: "unit"
+  # COUNT_CADENCE_SWEEP_INTERVAL (ADR-0063). How often the count cadence is
+  # swept, as a Go duration. "0": never.
+  countCadenceSweepInterval: "0"
   # All four consumers ALWAYS run and each needs a stable, non-empty consumer
   # group id (a restarted pod resumes from its committed offsets); an empty
   # id is refused at render. The two *Mode keys accept only "kafka" (or

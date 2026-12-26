@@ -33,6 +33,9 @@ type BinLevelEmitter struct {
 	// every other domain event.
 	Events ports.EventPublisher
 	Clock  ports.Clock
+	// Counts is told what a pick left in a bin, so a LOW_AFTER_PICK count task
+	// can be raised in the pick's transaction (ADR 0063). Optional.
+	Counts *CountTasks
 }
 
 type levelKey struct {
@@ -132,6 +135,30 @@ func (e *BinLevelEmitter) flush(ctx context.Context, batch *levelBatch) error {
 		level := levels[p.key]
 		ev := shared.NewBinStockLevelChanged(now, p.site, p.key.bin, p.key.sku, level.OnHand, level.Reserved, level.Version, p.reason).ForOwner(p.key.owner)
 		if err := e.Events.Publish(ctx, ev); err != nil {
+			return err
+		}
+	}
+	return e.observePicks(ctx, pending, levels)
+}
+
+// observePicks tells the count programme what picks left behind, in sorted
+// (bin, sku) order so two picks insert their tasks alike.
+func (e *BinLevelEmitter) observePicks(ctx context.Context, pending []pendingLevel, levels map[levelKey]shared.BinLevel) error {
+	if e.Counts == nil {
+		return nil
+	}
+	sorted := append([]pendingLevel(nil), pending...)
+	sort.Slice(sorted, func(i, j int) bool {
+		if sorted[i].key.bin != sorted[j].key.bin {
+			return sorted[i].key.bin < sorted[j].key.bin
+		}
+		return sorted[i].key.sku < sorted[j].key.sku
+	})
+	for _, p := range sorted {
+		if p.reason != shared.BinLevelPick {
+			continue
+		}
+		if err := e.Counts.afterPick(ctx, p.key.bin, p.key.sku, levels[p.key].OnHand.Int()); err != nil {
 			return err
 		}
 	}

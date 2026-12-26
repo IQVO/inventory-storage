@@ -121,7 +121,8 @@ func isIntegrationEvent(event shared.DomainEvent) bool {
 		shared.ContainerRegistered, shared.ContainerStowed, shared.CaseBroken, shared.ContainerEmptied,
 		shared.ToteRegistered, shared.ToteFilled, shared.ToteStowed, // carry (Task 9 review)
 		shared.StockHeld, shared.StockReleased, shared.StockDispositioned, shared.StagedHoldShortfall,
-		shared.CountOverageReconciled, shared.CountOverageRejected:
+		shared.CountOverageReconciled, shared.CountOverageRejected,
+		shared.CountTaskRaised, shared.CountTaskCompleted:
 		return true
 	default:
 		return false

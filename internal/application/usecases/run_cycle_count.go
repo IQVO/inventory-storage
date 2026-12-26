@@ -56,6 +56,9 @@ type RunCycleCount struct {
 	// Allocations re-points the reservations of reserved eaches an exact
 	// shortfall splits off. Required when ExactShortfall is set.
 	Allocations ports.AllocationReassigner
+	// Tasks completes the bin's open count task and applies the count
+	// triggers, in the count's transaction (ADR 0063). Optional.
+	Tasks *CountTasks
 }
 
 // Execute counts the bin as one bin-wide quantity, with no per-SKU breakdown.
@@ -84,7 +87,10 @@ func (uc *RunCycleCount) ExecuteWithLines(ctx context.Context, binID shared.BinI
 	err = uc.Levels.Atomically(ctx, uc.UnitOfWork, func(ctx context.Context) error {
 		r, err := uc.settle(ctx, now, binID, countedQty, systemQty, locatable, lines)
 		result = r
-		return err
+		if err != nil {
+			return err
+		}
+		return uc.Tasks.afterCount(ctx, binID, countedQty, systemQty)
 	})
 	if err != nil {
 		return CycleCountResult{}, err

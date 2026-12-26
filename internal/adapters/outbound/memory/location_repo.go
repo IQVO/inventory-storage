@@ -34,3 +34,17 @@ func (r *LocationRepo) FindByID(_ context.Context, id shared.BinId) (*location.B
 	}
 	return bin, nil
 }
+
+// OccupiedAtSite lists the bins of site that hold stock, for the count cadence
+// (ADR 0063).
+func (r *LocationRepo) OccupiedAtSite(site shared.SiteID) []shared.BinId {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	var out []shared.BinId
+	for id, bin := range r.bins {
+		if bin.BelongsToSite(site) && bin.Occupied().Int() > 0 {
+			out = append(out, id)
+		}
+	}
+	return out
+}
