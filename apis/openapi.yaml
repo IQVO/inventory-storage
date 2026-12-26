@@ -5027,12 +5027,15 @@ components:
           maximum: 2147483647
           description: Raise a task when a pick leaves a bin's level of one SKU at or below this; absent is off.
         overageRecount:
+          nullable: true
           type: boolean
           default: false
         observationRecount:
+          nullable: true
           type: boolean
           default: false
         cadenceIntervalHours:
+          nullable: true
           type: integer
           minimum: 0
           maximum: 8760
