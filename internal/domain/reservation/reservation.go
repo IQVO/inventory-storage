@@ -118,7 +118,7 @@ func NewForLine(id string, sku shared.SKU, quantity shared.Quantity, demandRef s
 // container. It returns how much moved, zero when from has no allocation here.
 func (r *Reservation) MoveAllocation(from, to string, qty shared.Quantity) shared.Quantity {
 	var moved shared.Quantity
-	next := make([]Allocation, 0, len(r.allocations)+1)
+	next := make([]Allocation, 0, len(r.allocations))
 	for _, a := range r.allocations {
 		if a.StockUnitID != from || !qty.GreaterThan(moved) {
 			next = append(next, a)
