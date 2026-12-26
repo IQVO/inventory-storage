@@ -33,7 +33,7 @@ func ParseLevel(v string) (Level, error) {
 	case LevelEach, LevelInner, LevelCase, LevelPallet:
 		return l, nil
 	}
-	return "", fmt.Errorf("%w: unknown level %q", ErrInvalidPackLevel, v)
+	return "", fmt.Errorf("%w: unknown level", ErrInvalidPackLevel)
 }
 
 // PackLevel is one row of the PackagingView, keyed by GTIN and by

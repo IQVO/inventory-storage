@@ -9,7 +9,8 @@ import (
 	"github.com/cloudevents/sdk-go/v2/event"
 	kafkago "github.com/segmentio/kafka-go"
 
-	"github.com/claudioed/inventory-storage/internal/adapters/kafka/cloudevents"
+	"github.com/claudioed/inventory-storage/internal/adapters/kafka/consumespan"
+	"github.com/claudioed/inventory-storage/internal/adapters/kafka/safeerr"
 	"github.com/claudioed/inventory-storage/internal/application/usecases"
 )
 
@@ -133,8 +134,9 @@ func (c *ProductMasterConsumer) Run(ctx context.Context) error {
 // transient failure; anything deterministic (not a CloudEvent, other type,
 // undecodable payload, invalid classification) is logged and returns nil.
 func (c *ProductMasterConsumer) Handle(ctx context.Context, msg kafkago.Message) error {
-	e, err := cloudevents.Decode(msg.Value)
+	e, err := safeerr.Decode(msg.Value)
 	if err != nil {
+		consumespan.Skipped(ctx)
 		c.Logger.WarnContext(ctx, "skipping product-master message that is not a valid CloudEvent",
 			"partition", msg.Partition, "offset", msg.Offset, "error", sanitizeErr(err))
 		return nil
@@ -152,7 +154,8 @@ func (c *ProductMasterConsumer) Handle(ctx context.Context, msg kafkago.Message)
 
 func (c *ProductMasterConsumer) handleClassified(ctx context.Context, msg kafkago.Message, e event.Event) error {
 	var data productMasterClassifiedData
-	if err := e.DataAs(&data); err != nil {
+	if err := safeerr.DataAs(e, &data); err != nil {
+		consumespan.Skipped(ctx)
 		c.Logger.WarnContext(ctx, "skipping product-master ProductClassified with undecodable payload",
 			"id", sanitizeLog(e.ID()), "partition", msg.Partition, "offset", msg.Offset, "error", sanitizeErr(err))
 		return nil
@@ -169,6 +172,7 @@ func (c *ProductMasterConsumer) handleClassified(ctx context.Context, msg kafkag
 	})
 	if err != nil {
 		if errors.Is(err, usecases.ErrMalformedProductClassification) {
+			consumespan.Skipped(ctx)
 			c.Logger.WarnContext(ctx, "skipping invalid product-master classification",
 				"id", sanitizeLog(e.ID()), "sku", sanitizeLog(data.SKU), "version", data.Version, "error", sanitizeErr(err))
 			return nil
@@ -185,7 +189,8 @@ func (c *ProductMasterConsumer) handlePackDeclared(ctx context.Context, msg kafk
 		return nil
 	}
 	var data productPackLevelDeclaredData
-	if err := e.DataAs(&data); err != nil {
+	if err := safeerr.DataAs(e, &data); err != nil {
+		consumespan.Skipped(ctx)
 		c.Logger.WarnContext(ctx, "skipping product-master ProductPackLevelDeclared with undecodable payload",
 			"id", sanitizeLog(e.ID()), "partition", msg.Partition, "offset", msg.Offset, "error", sanitizeErr(err))
 		return nil
@@ -202,7 +207,8 @@ func (c *ProductMasterConsumer) handlePackRetired(ctx context.Context, msg kafka
 		return nil
 	}
 	var data productPackLevelRetiredData
-	if err := e.DataAs(&data); err != nil {
+	if err := safeerr.DataAs(e, &data); err != nil {
+		consumespan.Skipped(ctx)
 		c.Logger.WarnContext(ctx, "skipping product-master ProductPackLevelRetired with undecodable payload",
 			"id", sanitizeLog(e.ID()), "partition", msg.Partition, "offset", msg.Offset, "error", sanitizeErr(err))
 		return nil
@@ -218,6 +224,7 @@ func (c *ProductMasterConsumer) handlePackRetired(ctx context.Context, msg kafka
 func (c *ProductMasterConsumer) packLevelDone(ctx context.Context, id, sku, gtin string, version int64, outcome usecases.PackLevelOutcome, err error) error {
 	if err != nil {
 		if errors.Is(err, usecases.ErrMalformedPackLevel) {
+			consumespan.Skipped(ctx)
 			c.Logger.WarnContext(ctx, "skipping invalid product-master pack level",
 				"id", sanitizeLog(id), "sku", sanitizeLog(sku), "gtin", sanitizeLog(gtin), "version", version, "error", sanitizeErr(err))
 			return nil

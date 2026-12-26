@@ -1280,11 +1280,12 @@ subscriptions:
         types:
           - com.warehouse.wms.inbound-receiving.receipt.ReceiptLineReceived
           - com.warehouse.wms.inbound-receiving.receipt.ReceiptCartonReceived
+          - com.warehouse.wms.inbound-receiving.receipt.ReceiptLineHeld
     business:
       capability: inventory.stock-receipt
       process: stock-receipt
-      useCases: [BookInboundReceiptLine, LinkReceiptCarton]
-      purpose: Book a received Good line as staged stock and a Damaged line as held stock, and create or link the container of a received carton (ADR 0037, 0045, 0052).
+      useCases: [BookInboundReceiptLine, LinkReceiptCarton, HoldInboundReceiptLine]
+      purpose: Book a received Good line as staged stock and a Damaged line as held stock, create or link the container of a received carton, and turn the still staged units of a line that receiving holds into held stock (ADR 0037, 0045, 0052, 0058).
   - id: consume-returns-processing-return-line-staged
     operation:
       asset: returns-processing/asyncapi    # pinned: internal/adapters/inbound/kafka/testdata/returns-processing.asyncapi.yaml

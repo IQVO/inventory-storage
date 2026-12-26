@@ -139,7 +139,7 @@ func (l ReturnLine) validate() (shared.SKU, shared.Quantity, error) {
 		return "", 0, err
 	}
 	if l.Condition != ReturnLineConditionGood {
-		return "", 0, fmt.Errorf("condition %q: a staged return line is always Good", l.Condition)
+		return "", 0, errors.New("condition: a staged return line is always Good")
 	}
 	return sku, qty, nil
 }

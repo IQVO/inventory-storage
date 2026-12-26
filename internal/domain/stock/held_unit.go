@@ -52,7 +52,7 @@ func ParseReceivingHoldReason(v string) (HoldReason, error) {
 	if r == ReasonQCPending || r == ReasonSuspect {
 		return r, nil
 	}
-	return "", fmt.Errorf("%w: %q (a receiving hold is QC_PENDING or SUSPECT)", ErrInvalidHoldReason, v)
+	return "", fmt.Errorf("%w: a receiving hold is QC_PENDING or SUSPECT", ErrInvalidHoldReason)
 }
 
 // Disposition is the decision that settles a held unit. The set is closed and

@@ -1,4 +1,6 @@
-package http
+// Package httpobs is the standard HTTP observability chain shared by every
+// HTTP composition root (REST, reports, MCP, A2A).
+package httpobs
 
 import (
 	"log/slog"
@@ -34,7 +36,7 @@ func RequestLogger(logger *slog.Logger) func(http.Handler) http.Handler {
 			attrs := []any{
 				"method", sanitizeForLog(r.Method),
 				"path", sanitizeForLog(r.URL.Path),
-				statusKey, ww.Status(),
+				"status", ww.Status(),
 				"duration_ms", duration.Milliseconds(),
 				"bytes", ww.BytesWritten(),
 				"request_id", sanitizeForLog(middleware.GetReqID(r.Context())),

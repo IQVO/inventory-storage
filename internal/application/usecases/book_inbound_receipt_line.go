@@ -225,7 +225,7 @@ func (l InboundReceiptLine) validate() (shared.SKU, shared.Quantity, shared.Owne
 		return "", 0, "", errors.New("a receipt line quantity must not exceed 2147483647")
 	}
 	if l.Condition != InboundConditionGood && l.Condition != InboundConditionDamaged {
-		return "", 0, "", fmt.Errorf("unknown condition %q", l.Condition)
+		return "", 0, "", errors.New("unknown condition")
 	}
 	owner, err := shared.NewOwnerRef(l.OwnerRef)
 	if err != nil {

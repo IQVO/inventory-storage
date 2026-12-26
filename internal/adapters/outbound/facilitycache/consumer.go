@@ -46,6 +46,7 @@ import (
 
 	kafkago "github.com/segmentio/kafka-go"
 
+	"github.com/claudioed/inventory-storage/internal/adapters/kafka/consumespan"
 	"github.com/claudioed/inventory-storage/internal/domain/container"
 	"github.com/claudioed/inventory-storage/internal/domain/product"
 	"github.com/claudioed/inventory-storage/internal/domain/shared"
@@ -423,19 +424,32 @@ func (c *Consumer) Run(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if err := c.apply(msg.Value); err != nil {
+		// The boot replay gets no spans (except failures).
+		spanCtx, err := consumespan.Process(ctx, consumerTracerName, msg, c.isReady(), func(context.Context) error {
+			return c.apply(msg.Value)
+		})
+		if err != nil {
 			// A single malformed message must never stop the cache from
 			// tracking everything else — log and continue, exactly as a
 			// tolerant reader should.
-			c.Logger.ErrorContext(ctx, "facility event handling failed",
+			c.Logger.ErrorContext(spanCtx, "facility event handling failed",
 				"error", sanitizeErr(err), "partition", msg.Partition, "offset", msg.Offset)
-			if dlqErr := c.dlqPublish(ctx, msg, err); dlqErr != nil {
-				c.Logger.ErrorContext(ctx, "facility event dead-letter publish failed",
+			if dlqErr := c.dlqPublish(spanCtx, msg, err); dlqErr != nil {
+				c.Logger.ErrorContext(spanCtx, "facility event dead-letter publish failed",
 					"error", sanitizeErr(dlqErr), "partition", msg.Partition, "offset", msg.Offset)
 			}
 		}
 		c.observe(msg.Partition, msg.Offset)
 	}
+}
+
+const consumerTracerName = "github.com/claudioed/inventory-storage/internal/adapters/outbound/facilitycache"
+
+// isReady reports whether the initial replay has completed.
+func (c *Consumer) isReady() bool {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.ready
 }
 
 // observe records that a message was processed and flips readiness once

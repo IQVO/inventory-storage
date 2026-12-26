@@ -7,6 +7,10 @@ import (
 	"time"
 
 	kafkago "github.com/segmentio/kafka-go"
+
+	"github.com/claudioed/inventory-storage/internal/adapters/kafka/consumespan"
+	"github.com/claudioed/inventory-storage/internal/adapters/kafka/producespan"
+	"github.com/claudioed/inventory-storage/internal/adapters/kafka/safeerr"
 )
 
 // settle drives one message to a final state: handled/ignored, or
@@ -23,24 +27,28 @@ func (c *TaskCompletedConsumer) settle(ctx context.Context, msg kafkago.Message)
 	}
 
 	for attempt := 1; ; attempt++ {
-		err := c.Handle(ctx, msg)
+		// spanCtx ties the retry and dead-letter lines, and the dead-letter
+		// message, to the failed attempt's trace.
+		spanCtx, err := consumespan.Process(ctx, consumerTracerName, msg, true, func(ctx context.Context) error {
+			return c.Handle(ctx, msg)
+		})
 		if err == nil {
 			return nil
 		}
 		if errors.Is(err, errPoison) {
-			c.Logger.ErrorContext(ctx, "task-completed message is malformed; dead-lettering",
+			c.Logger.ErrorContext(spanCtx, "task-completed message is malformed; dead-lettering",
 				"error", sanitizeErr(err), "partition", msg.Partition, "offset", msg.Offset)
-			return c.deadLetter(ctx, msg, err)
+			return c.deadLetter(spanCtx, msg, err)
 		}
 		if ctx.Err() != nil {
 			return ctx.Err() // shutting down: never dead-letter a message only cancellation interrupted
 		}
 		if attempt >= maxAttempts {
-			c.Logger.ErrorContext(ctx, "task-completed handling kept failing; dead-lettering after bounded retries",
+			c.Logger.ErrorContext(spanCtx, "task-completed handling kept failing; dead-lettering after bounded retries",
 				"error", sanitizeErr(err), "attempts", attempt, "partition", msg.Partition, "offset", msg.Offset)
-			return c.deadLetter(ctx, msg, fmt.Errorf("gave up after %d attempts: %w", attempt, err))
+			return c.deadLetter(spanCtx, msg, fmt.Errorf("gave up after %d attempts: %w", attempt, err))
 		}
-		c.Logger.WarnContext(ctx, "task-completed handling failed; retrying same message",
+		c.Logger.WarnContext(spanCtx, "task-completed handling failed; retrying same message",
 			"error", sanitizeErr(err), "attempt", attempt, "partition", msg.Partition, "offset", msg.Offset)
 		select {
 		case <-ctx.Done():
@@ -61,12 +69,14 @@ func (c *TaskCompletedConsumer) deadLetter(ctx context.Context, msg kafkago.Mess
 	headers := append([]kafkago.Header{}, msg.Headers...)
 	headers = append(headers,
 		kafkago.Header{Key: "x-dlq-source-topic", Value: []byte(c.Topic)},
-		kafkago.Header{Key: "x-dlq-error", Value: []byte(cause.Error())},
+		kafkago.Header{Key: "x-dlq-error", Value: []byte(safeerr.Text(cause))},
 		kafkago.Header{Key: "x-dlq-failed-at", Value: []byte(time.Now().UTC().Format(time.RFC3339))},
 	)
 	out := kafkago.Message{Key: msg.Key, Value: msg.Value, Headers: headers}
 	for attempt := 1; ; attempt++ {
-		err := c.DeadLetter.WriteMessages(ctx, out)
+		traced, end := producespan.Start(ctx, c.Topic+dlqSuffix, out)
+		err := c.DeadLetter.WriteMessages(ctx, traced)
+		end(err)
 		if err == nil {
 			return nil
 		}

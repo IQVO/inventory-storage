@@ -8,7 +8,8 @@ import (
 
 	kafkago "github.com/segmentio/kafka-go"
 
-	"github.com/claudioed/inventory-storage/internal/adapters/kafka/cloudevents"
+	"github.com/claudioed/inventory-storage/internal/adapters/kafka/consumespan"
+	"github.com/claudioed/inventory-storage/internal/adapters/kafka/safeerr"
 	"github.com/claudioed/inventory-storage/internal/application/usecases"
 )
 
@@ -104,8 +105,9 @@ func (c *ReturnLineConsumer) Run(ctx context.Context) error {
 // a transient failure; anything deterministic (not a CloudEvent, other
 // type, undecodable payload, invalid line) is logged and returns nil.
 func (c *ReturnLineConsumer) Handle(ctx context.Context, msg kafkago.Message) error {
-	e, err := cloudevents.Decode(msg.Value)
+	e, err := safeerr.Decode(msg.Value)
 	if err != nil {
+		consumespan.Skipped(ctx)
 		c.Logger.WarnContext(ctx, "skipping returns-processing message that is not a valid CloudEvent",
 			"partition", msg.Partition, "offset", msg.Offset, "error", sanitizeErr(err))
 		return nil
@@ -115,7 +117,8 @@ func (c *ReturnLineConsumer) Handle(ctx context.Context, msg kafkago.Message) er
 	}
 
 	var data returnLineStagedData
-	if err := e.DataAs(&data); err != nil {
+	if err := safeerr.DataAs(e, &data); err != nil {
+		consumespan.Skipped(ctx)
 		c.Logger.WarnContext(ctx, "skipping returns-processing ReturnLineStaged with undecodable payload",
 			"id", sanitizeLog(e.ID()), "partition", msg.Partition, "offset", msg.Offset, "error", sanitizeErr(err))
 		return nil
@@ -135,6 +138,7 @@ func (c *ReturnLineConsumer) Handle(ctx context.Context, msg kafkago.Message) er
 	})
 	if err != nil {
 		if errors.Is(err, usecases.ErrMalformedReturnLine) {
+			consumespan.Skipped(ctx)
 			c.Logger.WarnContext(ctx, "skipping invalid returns-processing return line",
 				"id", sanitizeLog(e.ID()), "disposition_id", sanitizeLog(data.DispositionID), "receipt_id", sanitizeLog(data.ReceiptID), "sku", sanitizeLog(data.SKU),
 				"quantity", data.Quantity, "condition", sanitizeLog(data.Condition), "error", sanitizeErr(err))

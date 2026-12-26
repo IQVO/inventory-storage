@@ -20,6 +20,8 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/claudioed/inventory-storage/internal/adapters/kafka/cloudevents"
+	"github.com/claudioed/inventory-storage/internal/adapters/kafka/consumespan"
+	"github.com/claudioed/inventory-storage/internal/adapters/kafka/safeerr"
 	"github.com/claudioed/inventory-storage/internal/analytics/report"
 )
 
@@ -111,8 +113,8 @@ func (c *AnalyticsConsumer) Run(ctx context.Context) error {
 			}
 			return err
 		}
-		if err := c.Handle(ctx, msg); err != nil {
-			c.Logger.ErrorContext(ctx, "analytics message handling failed", "error", sanitizeErr(err))
+		if spanCtx, err := c.handle(ctx, msg); err != nil {
+			c.Logger.ErrorContext(spanCtx, "analytics message handling failed", "error", sanitizeErr(err))
 		}
 	}
 }
@@ -127,6 +129,12 @@ func (c *AnalyticsConsumer) Close() error {
 // exported separately from Run so the propagation can be tested without a live
 // broker.
 func (c *AnalyticsConsumer) Handle(ctx context.Context, msg kafkago.Message) error {
+	_, err := c.handle(ctx, msg)
+	return err
+}
+
+// handle is Handle also returning the context of the consume span.
+func (c *AnalyticsConsumer) handle(ctx context.Context, msg kafkago.Message) (context.Context, error) {
 	ctx = otel.GetTextMapPropagator().Extract(ctx, headerCarrier{headers: msg.Headers})
 
 	ctx, span := otel.Tracer(consumerTracerName).Start(ctx,
@@ -146,15 +154,17 @@ func (c *AnalyticsConsumer) Handle(ctx context.Context, msg kafkago.Message) err
 			// missing required attribute): this consumer has no DLQ, so it
 			// is logged at WARN and skipped — the group offset still
 			// advances, the partition is never blocked (ADR-0024 §5).
+			consumespan.Skipped(ctx)
 			c.Logger.WarnContext(ctx, "skipping analytics message that is not a valid CloudEvent",
 				"topic", msg.Topic, "partition", msg.Partition, "offset", msg.Offset, "error", sanitizeErr(err))
-			return nil
+			return ctx, nil
 		}
-		span.RecordError(err)
-		span.SetStatus(codes.Error, err.Error())
-		return err
+		text := safeerr.Text(err)
+		span.RecordError(errors.New(text))
+		span.SetStatus(codes.Error, text)
+		return ctx, err
 	}
-	return nil
+	return ctx, nil
 }
 
 // HandleMessage decodes raw as a CloudEvents 1.0 event (cloudevents.Decode)
@@ -166,7 +176,7 @@ func (c *AnalyticsConsumer) Handle(ctx context.Context, msg kafkago.Message) err
 // cloudevents.ErrNotCloudEvent, which Handle logs and skips. It is exported
 // separately from Run so tests can feed raw events without a live broker.
 func (c *AnalyticsConsumer) HandleMessage(ctx context.Context, raw []byte) error {
-	e, err := cloudevents.Decode(raw)
+	e, err := safeerr.Decode(raw)
 	if err != nil {
 		return fmt.Errorf("analytics: %w", err)
 	}
@@ -187,7 +197,7 @@ func (c *AnalyticsConsumer) HandleMessage(ctx context.Context, raw []byte) error
 	}
 
 	var data analyticsData
-	if err := e.DataAs(&data); err != nil {
+	if err := safeerr.DataAs(e, &data); err != nil {
 		return fmt.Errorf("analytics: decode data: %w", err)
 	}
 

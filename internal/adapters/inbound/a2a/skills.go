@@ -70,7 +70,8 @@ func (d Deps) answer(ctx context.Context, ec *a2asrv.ExecutorContext) a2a.Event 
 
 	res, p := d.run(ctx, req)
 	if p != nil {
-		span.SetStatus(codes.Error, p.Detail)
+		// The title, not the detail: the detail can quote the caller's input.
+		span.SetStatus(codes.Error, p.Title)
 		return reply(ec, envelope{Skill: req.Skill, Problem: p}, p.summary())
 	}
 	return reply(ec, envelope{Skill: req.Skill, Data: &res.data}, res.summary)
@@ -171,11 +172,11 @@ func (d Deps) checkAvailability(ctx context.Context, rawArgs json.RawMessage) (s
 	}
 	sku, err := shared.NewSKU(args.SKU)
 	if err != nil {
-		return skillResult{}, problemFromUseCase(err)
+		return skillResult{}, problemFromUseCase(ctx, err)
 	}
 	usable, err := d.GetUsable.Execute(ctx, sku)
 	if err != nil {
-		return skillResult{}, problemFromUseCase(err)
+		return skillResult{}, problemFromUseCase(ctx, err)
 	}
 	dto := availability{SKU: usable.SKU.String(), Usable: usable.Usable.Int()}
 	return skillResult{
@@ -197,7 +198,7 @@ func (d Deps) revokeReservation(ctx context.Context, rawArgs json.RawMessage) (s
 		return skillResult{}, problemInvalidArgument(errors.New("reservationId is required"))
 	}
 	if err := d.RevokeReservation.Execute(ctx, args.ReservationId); err != nil {
-		return skillResult{}, problemFromUseCase(err)
+		return skillResult{}, problemFromUseCase(ctx, err)
 	}
 	dto := reservationRevoked{ReservationId: args.ReservationId, Revoked: true}
 	return skillResult{

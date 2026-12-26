@@ -222,4 +222,17 @@ done
 # The chart's own readinessProbe is /readyz (a real dependency check).
 grep -A3 'readinessProbe:' <<<"$api_deployment" | grep -A2 'httpGet:' | grep -q 'path: /readyz' || fail "readinessProbe must hit /readyz"
 
+# --- every component exports telemetry under its own name (ADR 0061) ------
+service_names=""
+for component in api:deployment.yaml mcp:mcp-deployment.yaml a2a:a2a-deployment.yaml \
+  projector:projector-deployment.yaml reports:reports-deployment.yaml; do
+  name="${component%%:*}"
+  rendered="$(render "${everything[@]}" --show-only "templates/${component#*:}")"
+  for variable in OTEL_EXPORTER_OTLP_ENDPOINT OTEL_SERVICE_NAME SERVICE_VERSION ENVIRONMENT; do
+    grep -q -- "- name: $variable\$" <<<"$rendered" || fail "$name: $variable is not rendered"
+  done
+  service_names+="$(grep -A1 -- '- name: OTEL_SERVICE_NAME$' <<<"$rendered" | tail -1)"$'\n'
+done
+[[ -z "$(sort <<<"$service_names" | sed '/^$/d' | uniq -d)" ]] || fail "OTEL_SERVICE_NAME must be distinct per component: $service_names"
+
 echo "PASS: inventory-storage chart render assertions"

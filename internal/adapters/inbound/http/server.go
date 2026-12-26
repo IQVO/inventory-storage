@@ -7,12 +7,10 @@ import (
 	"strings"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/go-chi/chi/v5/middleware"
 	"github.com/go-chi/cors"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/riandyrn/otelchi"
-	otelchimetric "github.com/riandyrn/otelchi/metric"
 
+	"github.com/claudioed/inventory-storage/internal/adapters/httpobs"
 	"github.com/claudioed/inventory-storage/internal/application/ports"
 	"github.com/claudioed/inventory-storage/internal/application/usecases"
 )
@@ -103,11 +101,6 @@ const DefaultServiceName = "inventory-storage"
 // (comma-separated) for other environments.
 const defaultCORSAllowedOrigins = "http://localhost:5173,http://localhost:5182"
 
-// healthzPath is the kubelet's liveness probe path. The routers below exclude
-// it from otelchi spans and the otelchimetric RED histogram: probes fire every
-// few seconds per pod and would otherwise dominate traces and dashboards.
-const healthzPath = "/healthz"
-
 // NewRouter builds the chi router for every endpoint in CLAUDE.md's REST API.
 // A nil logger defaults to slog.Default(); an empty serviceName defaults to
 // DefaultServiceName.
@@ -136,33 +129,10 @@ func NewRouter(s *Server, logger *slog.Logger, serviceName string, opts ...Route
 	r.NotFound(func(w http.ResponseWriter, req *http.Request) {
 		writeProblem(w, http.StatusNotFound, problemRouteNotFound, "no route matches "+req.Method+" "+req.URL.Path, req.URL.Path)
 	})
-	metricCfg := otelchimetric.NewBaseConfig(serviceName)
-
-	// rejectNUL is first: a NUL (U+0000) in the path, query or body is a
-	// client error before any other middleware (including the
-	// Idempotency-Key reservation) or Postgres text parameter sees it.
 	r.Use(rejectNUL)
-	r.Use(middleware.RequestID)
-	// Probe endpoints (/healthz) fire every few seconds per pod; excluding them
-	// from otelchi spans and the otelchimetric RED histogram keeps dashboards and
-	// traces free of health-check noise.
-	r.Use(otelchi.Middleware(serviceName, otelchi.WithChiRoutes(r),
-		otelchi.WithFilter(func(r *http.Request) bool { return r.URL.Path != healthzPath })))
-	// Emits http.server.request.duration (seconds) per OTel HTTP semantic
-	// conventions; no hand-rolled histogram needed.
-	requestDuration := otelchimetric.NewServerRequestDuration(metricCfg)
-	r.Use(func(next http.Handler) http.Handler {
-		instrumented := requestDuration(next)
-		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-			if req.URL.Path == healthzPath {
-				next.ServeHTTP(w, req)
-				return
-			}
-			instrumented.ServeHTTP(w, req)
-		})
-	})
-	r.Use(RequestLogger(logger))
-	r.Use(middleware.Recoverer)
+	// RequestID, span, RED metrics, request log, panic recovery; /healthz and
+	// /readyz are excluded from spans, metrics and request logs.
+	httpobs.UseObservability(r, r, serviceName, logger)
 	// Allows browser SPAs on a different origin (e.g. the warehouse-console
 	// shell, or this service's own MFE remote) to call this API directly.
 	// CORS_ALLOWED_ORIGINS is comma-separated, defaulting to the two local
