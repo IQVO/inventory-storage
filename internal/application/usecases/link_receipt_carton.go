@@ -163,7 +163,7 @@ func (c ReceiptCarton) link() (container.PendingLink, bool, error) {
 	}
 	content := c.Contents[0]
 	if content.Condition != InboundConditionGood {
-		return container.PendingLink{}, false, fmt.Errorf("unknown condition %q", content.Condition)
+		return container.PendingLink{}, false, errors.New("unknown condition")
 	}
 	return c.pendingLink(content)
 }

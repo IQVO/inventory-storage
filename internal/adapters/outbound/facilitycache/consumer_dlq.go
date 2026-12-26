@@ -6,6 +6,9 @@ import (
 	"time"
 
 	kafkago "github.com/segmentio/kafka-go"
+
+	"github.com/claudioed/inventory-storage/internal/adapters/kafka/producespan"
+	"github.com/claudioed/inventory-storage/internal/adapters/kafka/safeerr"
 )
 
 // dlqTopicSuffix names the dead-letter topic this consumer publishes an
@@ -44,10 +47,13 @@ func (c *Consumer) dlqPublish(ctx context.Context, msg kafkago.Message, cause er
 	headers := append([]kafkago.Header{}, msg.Headers...)
 	headers = append(headers,
 		kafkago.Header{Key: "x-dlq-source-topic", Value: []byte(c.topic)},
-		kafkago.Header{Key: "x-dlq-error", Value: []byte(cause.Error())},
+		kafkago.Header{Key: "x-dlq-error", Value: []byte(safeerr.Text(cause))},
 		kafkago.Header{Key: "x-dlq-failed-at", Value: []byte(time.Now().UTC().Format(time.RFC3339))},
 	)
-	return writeDLQ(ctx, c.dlqWriter, kafkago.Message{
+	write := func(ctx context.Context, msgs ...kafkago.Message) error {
+		return writeDLQ(ctx, c.dlqWriter, msgs[0])
+	}
+	return producespan.Write(ctx, write, c.topic+dlqTopicSuffix, kafkago.Message{
 		Key:     msg.Key,
 		Value:   msg.Value,
 		Headers: headers,

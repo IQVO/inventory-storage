@@ -40,7 +40,7 @@ func main() {
 	var err error
 	if len(os.Args) > 1 && os.Args[1] == resyncCommand {
 		// One-shot operator run (ADR 0056): enqueue the levels and exit.
-		err = runResyncCommand(ctx, os.Args[2:], os.Getenv, newLogger(os.Getenv("LOG_LEVEL")))
+		err = runResyncJob(ctx, os.Args[2:])
 	} else {
 		err = run(ctx)
 	}

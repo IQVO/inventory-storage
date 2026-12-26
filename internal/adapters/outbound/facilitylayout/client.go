@@ -9,6 +9,8 @@ import (
 	"net/url"
 	"strings"
 
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+
 	"github.com/claudioed/inventory-storage/internal/domain/product"
 	"github.com/claudioed/inventory-storage/internal/domain/shared"
 	"github.com/claudioed/inventory-storage/internal/resilience"
@@ -47,7 +49,7 @@ type Client struct {
 // resilience.CallTimeout.
 func NewClient(baseURL string, doer HTTPDoer) *Client {
 	if doer == nil {
-		doer = &http.Client{}
+		doer = &http.Client{Transport: otelhttp.NewTransport(http.DefaultTransport)}
 	}
 	return &Client{baseURL: strings.TrimRight(baseURL, "/"), doer: doer}
 }
