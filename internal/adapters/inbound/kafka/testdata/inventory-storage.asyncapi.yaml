@@ -2439,7 +2439,9 @@ components:
         Raised by the RunCycleCount use case when a count comes up short: the
         quantity the system believed was in the bin is not there, so the
         affected StockUnit quantity is flagged Unlocated and removed from
-        usable. This is the explicit escape hatch for the "every item has
+        usable. With COUNT_SHORTFALL_MODE=exact (ADR 0062) a unit that is only
+        partly missing is split, and `stock_unit_id` names the new unit holding
+        the missing quantity. This is the explicit escape hatch for the "every item has
         exactly one known bin" rule.
 
 
