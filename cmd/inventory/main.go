@@ -47,7 +47,7 @@ func main() {
 	}
 	stop()
 	if err != nil {
-		slog.Error("service exited with error", "error", errdesc.Safe(err))
+		slog.Error("service exited with error", "error", errdesc.Line(err))
 		os.Exit(1)
 	}
 }

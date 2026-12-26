@@ -85,7 +85,7 @@ func main() {
 	err := run(ctx)
 	stop()
 	if err != nil {
-		slog.Error("inventory-projector exited with error", "error", errdesc.Safe(err))
+		slog.Error("inventory-projector exited with error", "error", errdesc.Line(err))
 		os.Exit(1)
 	}
 }
@@ -229,7 +229,7 @@ func serveUntilDone(ctx context.Context, logger *slog.Logger, runConsumer func(c
 	case err := <-consumerDone:
 		consumerExited = true
 		consumerErr = fmt.Errorf("analytics consumer stopped: %w", errors.Join(err, errConsumerStopped))
-		logger.Error("analytics consumer stopped", "error", errdesc.Safe(err))
+		logger.Error("analytics consumer stopped", "error", errdesc.Line(err))
 	}
 
 	readiness.SetNotReady()

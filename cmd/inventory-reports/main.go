@@ -33,7 +33,7 @@ var errMissingAnalyticsURL = errors.New("ANALYTICS_DATABASE_URL is required")
 
 func main() {
 	if err := run(); err != nil {
-		slog.Error("inventory-reports exited with error", "error", errdesc.Safe(err))
+		slog.Error("inventory-reports exited with error", "error", errdesc.Line(err))
 		os.Exit(1)
 	}
 }

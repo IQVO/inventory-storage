@@ -116,7 +116,7 @@ func loadConfig(get func(string) string) (a2aConfig, error) {
 
 func main() {
 	if err := run(); err != nil {
-		slog.Error("a2a agent exited with error", "error", errdesc.Safe(err))
+		slog.Error("a2a agent exited with error", "error", errdesc.Line(err))
 		os.Exit(1)
 	}
 }
