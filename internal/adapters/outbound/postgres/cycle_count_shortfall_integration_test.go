@@ -10,6 +10,7 @@ import (
 
 	"github.com/claudioed/inventory-storage/internal/adapters/outbound/postgres"
 	"github.com/claudioed/inventory-storage/internal/application/usecases"
+	"github.com/claudioed/inventory-storage/internal/domain/location"
 	"github.com/claudioed/inventory-storage/internal/domain/reservation"
 	"github.com/claudioed/inventory-storage/internal/domain/shared"
 	"github.com/claudioed/inventory-storage/internal/domain/stock"
@@ -26,6 +27,13 @@ func TestPostgres_ReservationRepo_ReassignsAllocations(t *testing.T) {
 	t.Cleanup(pool.Close)
 	units := postgres.NewStockRepo(pool)
 	repo := postgres.NewReservationRepo(pool)
+	bin, err := location.NewBin("A-1-1", 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := postgres.NewLocationRepo(pool).Save(ctx, bin); err != nil {
+		t.Fatalf("save bin: %v", err)
+	}
 	for _, id := range []string{"u1", "u2"} {
 		unit, err := stock.NewStockUnit(id, "SKU-1", "A-1-1", mustQty(t, 4))
 		if err != nil {
