@@ -84,6 +84,11 @@ type config struct {
 	// the groups above it has a default (defaultSlotPlanConsumerGroup), so a
 	// deployment that predates the consumer boots unchanged.
 	slotPlanConsumerGroup string
+
+	// exactShortfall is COUNT_SHORTFALL_MODE=exact (ADR 0062). The default,
+	// "unit", marks every unit a cycle count shortfall touches wholly
+	// Unlocated.
+	exactShortfall bool
 }
 
 // defaultSlotPlanConsumerGroup is used when SLOT_PLAN_CONSUMER_GROUP is unset.
@@ -153,6 +158,12 @@ func loadConfig(get func(string) string) (config, error) {
 			return config{}, fmt.Errorf("%s is required: the consumer always runs and needs a STABLE consumer group id (a restarted pod resumes from its committed offsets)", g.env)
 		}
 		*g.dst = v
+	}
+	switch shortfall := strings.ToLower(strings.TrimSpace(or("COUNT_SHORTFALL_MODE", "unit"))); shortfall {
+	case "unit", "exact":
+		cfg.exactShortfall = shortfall == "exact"
+	default:
+		return config{}, fmt.Errorf("COUNT_SHORTFALL_MODE=%q is not supported: use unit (default) or exact", get("COUNT_SHORTFALL_MODE"))
 	}
 	cfg.slotPlanConsumerGroup = or("SLOT_PLAN_CONSUMER_GROUP", defaultSlotPlanConsumerGroup)
 	return cfg, nil

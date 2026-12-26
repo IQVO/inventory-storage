@@ -3,6 +3,7 @@ package memory
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"sync"
 
@@ -81,6 +82,32 @@ func (r *ReservationRepo) sortedByDemandRef(demandRef string, after *reservation
 		return results[i].ID() < results[j].ID()
 	})
 	return results
+}
+
+// FindActiveByStockUnit returns the ACTIVE reservations holding stockUnitID,
+// newest first.
+func (r *ReservationRepo) FindActiveByStockUnit(_ context.Context, stockUnitID string) ([]*reservation.Reservation, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	var out []*reservation.Reservation
+	for _, res := range r.reservations {
+		holds := slices.ContainsFunc(res.Allocations(), func(a reservation.Allocation) bool { return a.StockUnitID == stockUnitID })
+		if res.Status() == reservation.StatusActive && holds {
+			out = append(out, res)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if c := out[i].CreatedAt().Compare(out[j].CreatedAt()); c != 0 {
+			return c > 0
+		}
+		return out[i].ID() > out[j].ID()
+	})
+	return out, nil
+}
+
+// SaveAllocations stores res with its current allocations.
+func (r *ReservationRepo) SaveAllocations(ctx context.Context, res *reservation.Reservation) error {
+	return r.Save(ctx, res)
 }
 
 func (r *ReservationRepo) NextID(_ context.Context) (string, error) {

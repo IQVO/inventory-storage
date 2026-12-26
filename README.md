@@ -110,7 +110,10 @@ response is a DTO.
   at `StowStock`.
 - **Cycle count shortfall** marks whichever `StockUnit`s cover the shortfall
   fully `UNLOCATED` (not split into located/lost sub-quantities), publishing
-  `ItemUnlocated` per unit touched, kept simple by design. An overage is
+  `ItemUnlocated` per unit touched. With `COUNT_SHORTFALL_MODE=exact` only the
+  missing quantity is marked, splitting a unit when needed
+  ([ADR 0062](docs/docs/adr/0062-exact-cycle-count-shortfall.md)); the default
+  `unit` keeps the whole-unit rule. An overage is
   reported as a `DiscrepancyDetected`/`CycleCountCompleted(discrepancy=true)`
   pair for a separate receiving/audit process to reconcile.
 
@@ -566,6 +569,7 @@ tables, with no call to a sibling at reservation time.
 | Env var | Default | Meaning |
 | --- | --- | --- |
 | `SLOT_PLAN_CONSUMER_GROUP` | `inventory-storage-slot-plan` | Stable consumer group id. The consumer always runs; the default lets a deployment that predates it boot unchanged. |
+| `COUNT_SHORTFALL_MODE` | `unit` | Cycle count shortfall rule (ADR 0062): `unit` marks every touched unit wholly `UNLOCATED`; `exact` only the missing quantity. Anything else is a boot error. Chart value `config.countShortfallMode`. |
 
 ### Consumed: fulfillment-execution's TaskCompleted → confirm exactly the picked line (ADR-0036; counting fallback ADR-0035)
 

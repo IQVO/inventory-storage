@@ -10,12 +10,12 @@ E nothing to test).
 
 | Package | Class | What | Tests |
 |---|---|---|---|
-| `domain/stock` | A | `StockUnit` (Reserve, ReserveFor, ReserveWhole, ReleaseReservation, Pick, RelocateOut, AddQuantity, MoveTo, MarkUnlocated) | `TestStockUnitModelProp` (+`Coverage`), upgraded from wave 1 |
+| `domain/stock` | A | `StockUnit` (Reserve, ReserveFor, ReserveWhole, ReleaseReservation, Pick, RelocateOut, AddQuantity, MoveTo, MarkUnlocated, SplitOffUnlocated) | `TestStockUnitModelProp` (+`Coverage`), upgraded from wave 1 |
 | `domain/stock` | A | `CountOverage` (ResolveSKU, Approve, Reject) | `TestCountOverageModelProp` (+`Coverage`) |
 | `domain/stock` | A | `HeldUnit` (Decide, Reserve, WithLPNs) | `TestHeldUnitModelProp` (+`Coverage`) |
 | `domain/stock` | A | `StagedStock` (Receive, Stow, Hold) | `TestStagedStockModelProp` (+`Coverage`) |
 | `domain/stock` | D | enum parsers (overage state/decision, hold reason, receiving hold reason, disposition, pack state) | `FuzzParseStockValues` |
-| `domain/reservation` | A | `Reservation` (Revoke, Confirm, Expire, IsExpired) | `TestReservationLifecycleProp` (+`Coverage`), upgraded from wave 1 |
+| `domain/reservation` | A | `Reservation` (Revoke, Confirm, Expire, IsExpired, MoveAllocation) | `TestReservationLifecycleProp` (+`Coverage`), upgraded from wave 1; `TestMoveAllocationConservesQuantityProp` |
 | `domain/reservation` | B | `PageAfter.Admits` keyset cursor | `TestPageAfterAdmitsProp`; wave 1 `FuzzValidLineNo` |
 | `domain/container` | A | `Container` (Stow, Break, Decant, EmptyWhole) | `TestContainerModelProp` (+`Coverage`) |
 | `domain/container` | A | `Tote` (PlaceIn) | `TestToteModelProp` (+`Coverage`) |
