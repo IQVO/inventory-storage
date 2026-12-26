@@ -10,6 +10,7 @@ import (
 
 	"github.com/claudioed/inventory-storage/internal/adapters/kafka/consumespan"
 	"github.com/claudioed/inventory-storage/internal/adapters/kafka/producespan"
+	"github.com/claudioed/inventory-storage/internal/adapters/kafka/safeerr"
 )
 
 // settle drives one message to a final state: handled/ignored, or
@@ -68,7 +69,7 @@ func (c *TaskCompletedConsumer) deadLetter(ctx context.Context, msg kafkago.Mess
 	headers := append([]kafkago.Header{}, msg.Headers...)
 	headers = append(headers,
 		kafkago.Header{Key: "x-dlq-source-topic", Value: []byte(c.Topic)},
-		kafkago.Header{Key: "x-dlq-error", Value: []byte(cause.Error())},
+		kafkago.Header{Key: "x-dlq-error", Value: []byte(safeerr.Text(cause))},
 		kafkago.Header{Key: "x-dlq-failed-at", Value: []byte(time.Now().UTC().Format(time.RFC3339))},
 	)
 	out := kafkago.Message{Key: msg.Key, Value: msg.Value, Headers: headers}

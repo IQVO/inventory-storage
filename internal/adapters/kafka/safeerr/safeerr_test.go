@@ -3,6 +3,7 @@ package safeerr_test
 import (
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -69,10 +70,27 @@ func TestDecodeKeepsTheSentinelAndQuotesNothing(t *testing.T) {
 
 func TestTextReducesPostgresErrors(t *testing.T) {
 	err := fmt.Errorf("save: %w", &pgconn.PgError{Code: "22P02", Message: `invalid input syntax: "` + secret + `"`})
-	if got := safeerr.Text(err); got != "postgres error, SQLSTATE 22P02" {
+	if got := safeerr.Text(err); got != "save: postgres error, SQLSTATE 22P02" {
 		t.Fatalf("Text = %q", got)
 	}
 	if got := safeerr.Text(nil); got != "" {
 		t.Fatalf("Text(nil) = %q", got)
+	}
+}
+
+// Value-quoting causes wrapped in an error, as the consumers do before
+// dead-lettering, are described by kind and the wrapping context is kept.
+func TestTextRedactsWrappedValueQuotingCauses(t *testing.T) {
+	_, badTime := time.Parse(time.RFC3339Nano, "s3cret")
+	_, badNumber := strconv.Atoi("s3cret")
+	for name, cause := range map[string]error{
+		"time":     badTime,
+		"number":   badNumber,
+		"postgres": &pgconn.PgError{Code: "22P02", Message: `invalid input syntax: "s3cret"`},
+	} {
+		got := safeerr.Text(fmt.Errorf("gave up after 3 attempts: %w", cause))
+		if strings.Contains(got, "s3cret") || !strings.Contains(got, "gave up after 3 attempts") {
+			t.Errorf("%s: %q", name, got)
+		}
 	}
 }

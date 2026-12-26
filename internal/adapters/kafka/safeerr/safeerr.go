@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"strconv"
+	"strings"
 	"time"
 
 	ce "github.com/cloudevents/sdk-go/v2/event"
@@ -62,15 +64,36 @@ func describe(err error) string {
 	}
 }
 
-// Text is err's text for a log line or a span: a Postgres error is reduced to
-// its SQLSTATE, because its message can quote column values.
+// Text is err's text for a log line, a span or a dead-letter header: every
+// cause that quotes a value (Postgres, JSON, time and number parsing) is
+// replaced by a description of its kind, keeping the wrapping context.
 func Text(err error) string {
 	if err == nil {
 		return ""
 	}
+	msg := err.Error()
+	replace := func(cause error, desc string) {
+		msg = strings.ReplaceAll(msg, cause.Error(), desc)
+	}
 	var pg *pgconn.PgError
 	if errors.As(err, &pg) {
-		return "postgres error, SQLSTATE " + pg.Code
+		replace(pg, "postgres error, SQLSTATE "+pg.Code)
 	}
-	return err.Error()
+	var syntax *json.SyntaxError
+	if errors.As(err, &syntax) {
+		replace(syntax, describe(syntax))
+	}
+	var mismatch *json.UnmarshalTypeError
+	if errors.As(err, &mismatch) {
+		replace(mismatch, describe(mismatch))
+	}
+	var badTime *time.ParseError
+	if errors.As(err, &badTime) {
+		replace(badTime, describe(badTime))
+	}
+	var badNumber *strconv.NumError
+	if errors.As(err, &badNumber) {
+		replace(badNumber, "invalid number")
+	}
+	return msg
 }

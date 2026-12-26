@@ -10,6 +10,8 @@ import (
 	"github.com/exaring/otelpgx"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/claudioed/inventory-storage/internal/adapters/outbound/pgtrace"
 )
 
 // MaxConns is the OLTP pool's per-process connection ceiling, shared by
@@ -67,7 +69,7 @@ func NewPoolWithLimits(ctx context.Context, databaseURL string, maxConns int32, 
 
 	// pgxpool promotes this to its acquire tracer too, since otelpgx's
 	// Tracer also satisfies pgxpool.AcquireTracer.
-	config.ConnConfig.Tracer = otelpgx.NewTracer()
+	config.ConnConfig.Tracer = pgtrace.New()
 
 	config.MaxConns = maxConns
 	config.AfterConnect = func(ctx context.Context, conn *pgx.Conn) error {
