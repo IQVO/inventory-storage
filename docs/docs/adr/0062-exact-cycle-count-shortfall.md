@@ -35,7 +35,7 @@ multiply the error, so the rule is corrected first.
    part is split: it keeps the located eaches, and a new `UNLOCATED` unit (same
    SKU, bin, site, owner; in no container) holds the missing ones.
 4. A sealed case is never split
-   ([ADR 0045](/docs/adr/0045-container-lpn-sealed-cases-breakcase-owner-segregated-stock)):
+   ([ADR 0045](./0045-container-lpn-sealed-cases-breakcase-owner-segregated-stock.md)):
    a shortfall that reaches one marks the whole case.
 5. When reserved eaches are missing, the allocations of the ACTIVE
    reservations on that unit move to the new unit, newest reservation first, so
