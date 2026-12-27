@@ -3,6 +3,7 @@ package usecases_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"log/slog"
 	"reflect"
 	"strings"
@@ -142,6 +143,45 @@ func TestUnusableLabelTextIsNotReportedWhenTheStowFails(t *testing.T) {
 	if len(w.counted.parts) != 0 || w.log.Len() != 0 {
 		t.Fatalf("a refused stow reported %v: %s", w.counted.parts, w.log)
 	}
+}
+
+// commitFails runs the work and then fails, as a commit does.
+type commitFails struct{}
+
+func (commitFails) Execute(ctx context.Context, fn func(context.Context) error) error {
+	if err := fn(ctx); err != nil {
+		return err
+	}
+	return errFake
+}
+
+func (w *lotWorld) assertNothingReported(t *testing.T, operation string) {
+	t.Helper()
+	if len(w.counted.parts) != 0 || w.log.Len() != 0 {
+		t.Errorf("a rolled back %s reported %v: %s", operation, w.counted.parts, w.log)
+	}
+}
+
+func TestUnusableLabelTextIsNotReportedWhenTheCommitFails(t *testing.T) {
+	w := newLotWorld(t)
+	w.sealed(t, "LPN-1", "L1", "soon")
+	w.Stow.UnitOfWork = commitFails{}
+	if _, err := w.Stow.Execute(ctx, "LPN-1", lotCaseBin); !errors.Is(err, errFake) {
+		t.Fatalf("stow: %v", err)
+	}
+	w.assertNothingReported(t, "stow")
+
+	w = newLotWorld(t)
+	w.sealed(t, "LPN-1", "L1", "soon")
+	w.stow(t, "LPN-1", lotCaseBin)
+	w.unitOf(t, "LPN-1").WithLotDate(stock.LotDate{})
+	w.counted.parts = nil
+	w.log.Reset()
+	w.Break.UnitOfWork = commitFails{}
+	if _, err := w.Break.Execute(ctx, "LPN-1", lotLooseBin); !errors.Is(err, errFake) {
+		t.Fatalf("break: %v", err)
+	}
+	w.assertNothingReported(t, "break")
 }
 
 func TestRestowKeepsTheUnitsLotAndDate(t *testing.T) {

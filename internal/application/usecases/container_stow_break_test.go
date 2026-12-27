@@ -189,6 +189,8 @@ func TestBreakCaseAddsToAnExistingLooseUnit(t *testing.T) {
 func TestBreakCaseKeepsOwnersApart(t *testing.T) {
 	w := stowed(t)
 	fleet, _ := stock.NewLooseUnit("su-fleet", "SKU-1", "S1-A-Z-1-1-1-2", 5, "S1", "")
+	// The case's own lot and date: only the owner keeps the two apart.
+	fleet.WithLotDate(lotDate(t, "L1", "2027-03-01"))
 	if err := w.Stock.Save(ctx, fleet); err != nil {
 		t.Fatal(err)
 	}
@@ -201,6 +203,30 @@ func TestBreakCaseKeepsOwnersApart(t *testing.T) {
 	}
 	if fleet.Quantity() != 5 {
 		t.Fatalf("fleet unit was changed to %d", fleet.Quantity())
+	}
+}
+
+func TestBreakCaseMergesOnlyWithTheSameOwnerAndSKU(t *testing.T) {
+	for name, other := range map[string]struct {
+		sku   shared.SKU
+		owner shared.OwnerRef
+	}{"another owner": {"SKU-1", ""}, "another SKU": {"SKU-2", "seller-a"}} {
+		t.Run(name, func(t *testing.T) {
+			w := stowed(t)
+			u, err := stock.NewLooseUnit("su-other", other.sku, "S1-A-Z-1-1-1-2", 5, "S1", other.owner)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := w.Stock.Save(ctx, u.WithLotDate(lotDate(t, "L1", "2027-03-01"))); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := w.Break.Execute(ctx, "LPN-1", "S1-A-Z-1-1-1-2"); err != nil {
+				t.Fatal(err)
+			}
+			if got, _ := w.Stock.FindByID(ctx, "su-other"); got.Quantity() != 5 {
+				t.Fatalf("the unit of %s/%q grew from 5 to %d", other.sku, other.owner, got.Quantity())
+			}
+		})
 	}
 }
 
