@@ -51,6 +51,9 @@ type StockUnit struct {
 	// a tote (ADR 0054) or the sealed case of a SEALED_CASE unit. Empty =
 	// stock in no container, which is every unit that predates totes.
 	containerLPN string
+	// lotDate is the lot and expiry date of the goods (ADR 0064); the zero
+	// value is undated, which is every unit that predates it.
+	lotDate LotDate
 	// version is optimistic-concurrency infrastructure metadata (ADR
 	// 0019): inert, unexported, carried by the aggregate but never read
 	// or reasoned about by business logic. It exists solely so the repo
@@ -356,7 +359,8 @@ func (u *StockUnit) RelocateOut(qty shared.Quantity) error {
 // cycle count could not find. The eaches are drawn from usable stock first;
 // when qty exceeds it, the excess is reserved stock and its reservation is
 // carried to the new unit: reservedMoved tells the caller how much of the
-// reservations' allocations must follow. The new unit is in no container.
+// reservations' allocations must follow. The new unit keeps the lot and date
+// and is in no container.
 func (u *StockUnit) SplitOffUnlocated(id string, qty shared.Quantity) (lost *StockUnit, reservedMoved shared.Quantity, err error) {
 	if qty.Int() <= 0 {
 		return nil, 0, shared.ErrZeroQuantity
@@ -377,7 +381,8 @@ func (u *StockUnit) SplitOffUnlocated(id string, qty shared.Quantity) (lost *Sto
 	}
 	lost = &StockUnit{
 		id: id, sku: u.sku, binID: u.binID, quantity: qty, reserved: reservedMoved,
-		state: StateUnlocated, siteID: u.siteID, ownerRef: u.ownerRef, packState: u.packState, version: 1,
+		state: StateUnlocated, siteID: u.siteID, ownerRef: u.ownerRef, packState: u.packState,
+		lotDate: u.lotDate, version: 1,
 	}
 	return lost, reservedMoved, nil
 }

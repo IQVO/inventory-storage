@@ -66,9 +66,10 @@ func (f ForwardFaces) RoleOf(bin shared.BinId) BinRole {
 //
 // A request larger than the first unit's usable quantity takes that unit
 // whole and spills to the next unit in this same order (partial forward: the
-// forward remainder first, then reserve). StockUnit carries no lot, expiry or
-// receipt date today, so there is no FEFO/FIFO rule to preserve; when one is
-// added it slots in between 1 and 2.
+// forward remainder first, then reserve). A StockUnit can carry a lot and an
+// expiry date (ADR 0064), but this order does not use them: it is not FEFO. A
+// StockUnit has no receipt date, so it is not FIFO either. A date rule, if one
+// is decided, slots in between 1 and 2.
 func Order(units []*stock.StockUnit, faces ForwardFaces) []*stock.StockUnit {
 	ordered := make([]*stock.StockUnit, len(units))
 	copy(ordered, units)

@@ -1,0 +1,2 @@
+ALTER TABLE stock_units DROP COLUMN IF EXISTS expires_on;
+ALTER TABLE stock_units DROP COLUMN IF EXISTS lot;

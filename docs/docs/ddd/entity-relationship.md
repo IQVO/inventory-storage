@@ -38,6 +38,8 @@ erDiagram
         TEXT site_id "nullable, 0030, indexed with sku while not null"
         TEXT owner_ref "nullable, 0038"
         TEXT pack_state "nullable, 0038: LOOSE or SEALED_CASE"
+        TEXT lot "nullable, 0047"
+        DATE expires_on "nullable, 0047: the goods, not a reservation"
     }
     reservations {
         TEXT id PK
@@ -261,8 +263,9 @@ plus `0030_stock_unit_site_custody.up.sql` (`stock_units.site_id`, `bins.site_id
 `0036_relocations.up.sql` (`relocations`, ADR 0039), `0037_bin_sku_levels.up.sql` (`bin_sku_levels`, ADR 0040) and
 `0038_containers_owner_stock_packaging.up.sql` (`pack_levels`, `containers`, `receipt_line_bookings`,
 `container_pending_links`, owner/pack columns on `stock_units`, `reservations`, `bin_sku_levels`, ADR 0045, 0046),
-`0039_forward_pick_faces.up.sql` (`forward_pick_face_plans`, `forward_pick_faces`, ADR 0050) and
-`0040_transfer_allocation_releases.up.sql` (`transfer_allocation_releases`, ADR 0051);
+`0039_forward_pick_faces.up.sql` (`forward_pick_face_plans`, `forward_pick_faces`, ADR 0050),
+`0040_transfer_allocation_releases.up.sql` (`transfer_allocation_releases`, ADR 0051) and
+`0047_stock_lot_date.up.sql` (`stock_units.lot`, `stock_units.expires_on`, ADR 0064);
 `schema_migrations` is created by golang-migrate (`internal/adapters/outbound/postgres/migrate.go`).
 Omitted: the `events` table created by `0001` — `0005` drops it, so it is
 not part of the final schema. `TEXT_ARRAY` stands for Postgres `TEXT[]`

@@ -2,8 +2,10 @@ package postgres
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/claudioed/inventory-storage/internal/domain/shared"
+	"github.com/claudioed/inventory-storage/internal/domain/stock"
 )
 
 // Rehydration helpers: rebuild value objects from persisted column values and
@@ -36,4 +38,18 @@ func rehydrateQuantity(field string, raw int) (shared.Quantity, error) {
 		return 0, fmt.Errorf("rehydrate %s %d: %w", field, raw, err)
 	}
 	return qty, nil
+}
+
+// rehydrateLotDate reads the nullable lot and expires_on columns: NULL in both
+// is undated stock (ADR 0064).
+func rehydrateLotDate(lot *string, expiresOn *time.Time) (stock.LotDate, error) {
+	day := ""
+	if expiresOn != nil {
+		day = expiresOn.Format(time.DateOnly)
+	}
+	d, err := stock.NewLotDate(deref(lot), day)
+	if err != nil {
+		return stock.LotDate{}, fmt.Errorf("rehydrate lot and expires on: %w", err)
+	}
+	return d, nil
 }
