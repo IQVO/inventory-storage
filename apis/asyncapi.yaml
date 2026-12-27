@@ -74,6 +74,8 @@ info:
     `TaskCompleted` from `warehouse.fulfillment.events` (channel below, ADR
     0035) to confirm a completed order's reservations as picked once the order's
     LAST PICK task completes (one PICK task per order line, counted per order);
+    with `COUNT_BOOKING_MODE=on` it also books a COUNT task's `counted_quantity`
+    as a cycle count of `from_bin` (ADR 0066);
     that raises this service's own `StockPicked` (analytics topic) per
     reservation. And it consumes inbound-receiving's `ReceiptLineReceived`
     from `warehouse.inbound-receiving.events` (channel below, ADR 0037): a
@@ -137,7 +139,8 @@ tags:
   - name: fulfillment-execution
     description: >
       Events consumed from the fulfillment-execution bounded context (wes
-      subdomain): TaskCompleted, from which picks are confirmed (ADR 0035).
+      subdomain): TaskCompleted, from which picks are confirmed (ADR 0035)
+      and floor counts booked (ADR 0066).
   - name: inbound-receiving
     description: >
       Events consumed from the inbound-receiving bounded context (wms
@@ -1293,7 +1296,6 @@ components:
               quantity: 5
               decision: REJECT
     CountTaskRaised:
-      x-no-consumer-reason: "pending: count programme (ADR 0063); wes-work-planning count work is a later task"
       name: CountTaskRaised
       title: Count Task Raised
       summary: A bin is to be counted.
@@ -1325,12 +1327,11 @@ components:
               due_at: "2026-08-22T22:00:00Z"
               blind: true
     CountTaskCompleted:
-      x-no-consumer-reason: "pending: count programme (ADR 0063); wes-work-planning count work is a later task"
       name: CountTaskCompleted
       title: Count Task Completed
       summary: A cycle count settled a count task.
       description: >-
-        A cycle count of the bin completed its open task (ADR 0063). Kafka key and `subject` are the bin id.
+        A cycle count of the bin completed its open task (ADR 0063), or a floor count was not booked because the bin's level moved after the task was raised (`RECOUNT_NEEDED`, ADR 0066; a new `CountTaskRaised` follows). Kafka key and `subject` are the bin id.
       contentType: application/cloudevents+json
       tags:
         - name: cycle-count
@@ -4060,8 +4061,10 @@ components:
                   description: The counted bin.
                 outcome:
                   type: string
-                  description: What the count found against the ledger.
-                  enum: [MATCH, SHORT, OVER]
+                  description: >-
+                    What the count found against the ledger. RECOUNT_NEEDED
+                    (ADR 0066): nothing was booked; a new task replaces this one.
+                  enum: [MATCH, SHORT, OVER, RECOUNT_NEEDED]
 
     StagedHoldShortfallEvent:
       description: CloudEvents envelope for a StagedHoldShortfall domain event (ADR 0058).

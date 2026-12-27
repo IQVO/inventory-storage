@@ -32,6 +32,9 @@ type CountTasks struct {
 	Stock     ports.StockRepo
 	Events    ports.EventPublisher
 	Clock     ports.Clock
+	// Versions stamps each task with the bin's level version, which booking a
+	// floor count compares (ADR 0066). Optional while nothing books them.
+	Versions ports.BinLevelVersions
 	// UnitOfWork is optional: nil means "no transactional backing".
 	UnitOfWork ports.UnitOfWork
 	// ExactShortfall is COUNT_SHORTFALL_MODE=exact. While false no automatic
@@ -117,6 +120,13 @@ func (uc *CountTasks) open(ctx context.Context, p count.Policy, r count.Record) 
 	r.ID, r.SiteID, r.Blind, r.RaisedAt = id, p.SiteID, p.Blind, now
 	if r.DueAt.IsZero() {
 		r.DueAt = p.DueAt(now)
+	}
+	if uc.Versions != nil {
+		v, err := uc.Versions.BinVersion(ctx, r.BinID)
+		if err != nil {
+			return nil, false, err
+		}
+		r.LevelVersion = &v
 	}
 	t, err := count.NewTask(r)
 	if err != nil {

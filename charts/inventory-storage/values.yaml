@@ -226,6 +226,10 @@ config:
   # COUNT_CADENCE_SWEEP_INTERVAL (ADR-0063). How often the count cadence is
   # swept, as a Go duration. "0": never.
   countCadenceSweepInterval: "0"
+  # COUNT_BOOKING_MODE (ADR-0066). "on": book the floor counts that arrive on
+  # TaskCompleted. Empty (default) is off and renders nothing. Turn it on
+  # before fulfillment-execution's COUNT_TASKS_MODE.
+  countBookingMode: ""
   # All four consumers ALWAYS run and each needs a stable, non-empty consumer
   # group id (a restarted pod resumes from its committed offsets); an empty
   # id is refused at render. The two *Mode keys accept only "kafka" (or

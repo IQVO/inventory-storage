@@ -291,6 +291,7 @@ interactions:
       useCase: RunCycleCount
       triggers:
         - { kind: api, via: rest, ref: runCycleCount, actor: human:inventory-controller }
+        - { kind: event, ref: com.warehouse.wes.fulfillment-execution.task.TaskCompleted, actor: system }
       purpose: "Announce the final absolute on-hand and reserved level of a (bin, SKU) after a count."
       criticality: best-effort
       onFailure: outbox-retry
@@ -462,6 +463,7 @@ interactions:
       useCase: RunCycleCount
       triggers:
         - { kind: api, via: rest, ref: runCycleCount, actor: human:inventory-controller }
+        - { kind: event, ref: com.warehouse.wes.fulfillment-execution.task.TaskCompleted, actor: system }
       purpose: "Announce that a counted bin quantity differs from the system quantity (promoted exception fact)."
       criticality: best-effort
       onFailure: outbox-retry
@@ -478,6 +480,7 @@ interactions:
       useCase: RunCycleCount
       triggers:
         - { kind: api, via: rest, ref: runCycleCount, actor: human:inventory-controller }
+        - { kind: event, ref: com.warehouse.wes.fulfillment-execution.task.TaskCompleted, actor: system }
       purpose: "Announce stock a cycle count could not account for, flagged Unlocated (promoted exception fact)."
       criticality: best-effort
       onFailure: outbox-retry
@@ -633,6 +636,7 @@ interactions:
       useCase: RunCycleCount
       triggers:
         - { kind: api, via: rest, ref: runCycleCount, actor: human:inventory-controller }
+        - { kind: event, ref: com.warehouse.wes.fulfillment-execution.task.TaskCompleted, actor: system }
       purpose: "Announce a container emptied because a cycle count could not find its case."
       criticality: best-effort
       onFailure: outbox-retry
@@ -843,6 +847,7 @@ interactions:
       useCase: RunCycleCount
       triggers:
         - { kind: api, via: rest, ref: runCycleCount, actor: human:inventory-controller }
+        - { kind: event, ref: com.warehouse.wes.fulfillment-execution.task.TaskCompleted, actor: system }
       purpose: "Announce that the cycle count of a bin completed its open count task (no consumer yet)."
       criticality: best-effort
       onFailure: outbox-retry
@@ -931,6 +936,7 @@ interactions:
       useCase: RunCycleCount
       triggers:
         - { kind: api, via: rest, ref: runCycleCount, actor: human:inventory-controller }
+        - { kind: event, ref: com.warehouse.wes.fulfillment-execution.task.TaskCompleted, actor: system }
       purpose: "Analytics copy of ItemUnlocated for the Inventory Flow & Accuracy read model and the data platform."
       criticality: best-effort
       onFailure: outbox-retry
@@ -1141,6 +1147,7 @@ interactions:
       useCase: RunCycleCount
       triggers:
         - { kind: api, via: rest, ref: runCycleCount, actor: human:inventory-controller }
+        - { kind: event, ref: com.warehouse.wes.fulfillment-execution.task.TaskCompleted, actor: system }
       purpose: "Analytics copy of CycleCountCompleted for the Inventory Flow & Accuracy read model and the data platform."
       criticality: best-effort
       onFailure: outbox-retry
@@ -1157,6 +1164,7 @@ interactions:
       useCase: RunCycleCount
       triggers:
         - { kind: api, via: rest, ref: runCycleCount, actor: human:inventory-controller }
+        - { kind: event, ref: com.warehouse.wes.fulfillment-execution.task.TaskCompleted, actor: system }
       purpose: "Analytics copy of DiscrepancyDetected for the Inventory Flow & Accuracy read model and the data platform."
       criticality: best-effort
       onFailure: outbox-retry

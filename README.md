@@ -575,6 +575,7 @@ tables, with no call to a sibling at reservation time.
 | `SLOT_PLAN_CONSUMER_GROUP` | `inventory-storage-slot-plan` | Stable consumer group id. The consumer always runs; the default lets a deployment that predates it boot unchanged. |
 | `COUNT_SHORTFALL_MODE` | `unit` | Cycle count shortfall rule (ADR 0062): `unit` marks every touched unit wholly `UNLOCATED`; `exact` only the missing quantity. Anything else is a boot error. Chart value `config.countShortfallMode`. |
 | `COUNT_CADENCE_SWEEP_INTERVAL` | `0` (off) | How often the count cadence of the site policies is swept (ADR 0063). Chart value `config.countCadenceSweepInterval`. |
+| `COUNT_BOOKING_MODE` | `off` | `on` books the floor counts of COUNT tasks from `TaskCompleted` (ADR 0066). Anything but `on`/`off` is a boot error. Chart value `config.countBookingMode`. |
 
 ### Consumed: fulfillment-execution's TaskCompleted → confirm exactly the picked line (ADR-0036; counting fallback ADR-0035)
 

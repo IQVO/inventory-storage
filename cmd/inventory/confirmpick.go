@@ -87,9 +87,13 @@ func buildTaskCompletedConsumer(
 	consumer.Relocate = newApplyRelocationTask(set, clock, processed, locationTypes)
 	// REPLENISH completions (ADR 0041) ride the same consumer, group and DLQ.
 	consumer.Replenish = newApplyReplenishTask(set, clock, processed, locationTypes)
+	// COUNT completions (ADR 0066) too, when COUNT_BOOKING_MODE=on.
+	if cfg.countBooking {
+		consumer.Count = newApplyCountTask(set, clock, processed)
+	}
 	group := cfg.taskCompletedConsumerGroup
 	logger.Info("task-completed confirm-pick consumer configured",
-		"task_types", "PICK,RELOCATE,REPLENISH", "topic", inboundkafka.FulfillmentTopic, "dlq_topic", inboundkafka.FulfillmentTopic+".dlq",
+		"task_types", "PICK,RELOCATE,REPLENISH", "count_booking", cfg.countBooking, "topic", inboundkafka.FulfillmentTopic, "dlq_topic", inboundkafka.FulfillmentTopic+".dlq",
 		"consumer_group", group)
 
 	runDone := make(chan struct{})
@@ -109,6 +113,22 @@ func buildTaskCompletedConsumer(
 			}
 		},
 	}, nil
+}
+
+// newApplyCountTask wires the COUNT branch of the TaskCompleted consumer
+// (ADR 0066): the same cycle count as POST /bins/{binId}/cycle-counts.
+func newApplyCountTask(set adapterSet, clock ports.Clock, processed ports.ProcessedEventRepo) *usecases.ApplyCountTask {
+	tasks := set.countProgramme(clock)
+	return &usecases.ApplyCountTask{
+		Count: &usecases.RunCycleCount{
+			Stock: set.stock, Events: set.publisher, Clock: clock, UnitOfWork: set.uow, Levels: set.levelEmitter(clock),
+			Containers: set.containers, Overages: set.overages, Allocations: set.allocations,
+			ExactShortfall: set.exactShortfall, Tasks: tasks,
+		},
+		Tasks:           tasks,
+		ProcessedEvents: processed,
+		UnitOfWork:      set.uow,
+	}
 }
 
 // newApplyRelocationTask wires the RELOCATE branch of the TaskCompleted

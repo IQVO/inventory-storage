@@ -55,6 +55,8 @@ type adapterSet struct {
 	// binLevels advances and reads the per-(bin, sku) level behind
 	// BinStockLevelChanged (ADR 0040).
 	binLevels ports.BinLevelLedger
+	// binVersions reads what binLevels advances, for booking floor counts.
+	binVersions ports.BinLevelVersions
 	// containers, pendingLinks, bookings and packaging back the Container
 	// aggregate, the carton pending-link table, the receipt line bookings and
 	// the PackagingView (ADR 0045, 0046).
@@ -188,6 +190,7 @@ func postgresRepos(pool *pgxpool.Pool) adapterSet {
 		inventoryExceptions: postgres.NewInventoryExceptionRepo(pool),
 		relocations:         postgres.NewRelocationRepo(pool),
 		binLevels:           postgres.NewBinLevelLedger(pool),
+		binVersions:         postgres.NewBinLevelLedger(pool),
 		containers:          postgres.NewContainerRepo(pool),
 		pendingLinks:        postgres.NewPendingLinkRepo(pool),
 		bookings:            postgres.NewReceiptBookingRepo(pool),
@@ -302,6 +305,6 @@ func (a adapterSet) countProgramme(clock ports.Clock) *usecases.CountTasks {
 	}
 	return &usecases.CountTasks{
 		Tasks: a.countTasks, Policies: a.countPolicies, Locations: a.locations, Stock: a.stock,
-		Events: a.publisher, Clock: clock, UnitOfWork: a.uow, ExactShortfall: a.exactShortfall,
+		Events: a.publisher, Clock: clock, UnitOfWork: a.uow, ExactShortfall: a.exactShortfall, Versions: a.binVersions,
 	}
 }

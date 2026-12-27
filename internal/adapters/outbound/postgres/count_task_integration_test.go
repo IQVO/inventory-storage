@@ -160,3 +160,40 @@ func TestCountPolicies_UpsertAndCadenceList(t *testing.T) {
 		t.Fatal(list, err)
 	}
 }
+
+// Booking a floor count (ADR 0066): the raise-time level version and the
+// RECOUNT_NEEDED outcome persist, and the bin version grows with each change.
+func TestCountTasks_LevelVersionAndRecountOutcome(t *testing.T) {
+	pool := outboxDB(t)
+	repo, ledger := postgres.NewCountTaskRepo(pool), postgres.NewBinLevelLedger(pool)
+	ctx := context.Background()
+
+	if v, err := ledger.BinVersion(ctx, "B1"); v != 0 || err != nil {
+		t.Fatal(v, err)
+	}
+	for _, sku := range []shared.SKU{"SKU-1", "SKU-1", "SKU-2"} {
+		if _, err := ledger.Advance(ctx, "B1", sku, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	version, err := ledger.BinVersion(ctx, "B1")
+	if version != 3 || err != nil {
+		t.Fatal(version, err)
+	}
+
+	rec := pgTask(t, "ct-v", "B1", countBase).Record()
+	rec.LevelVersion = &version
+	if ok, err := repo.Insert(ctx, count.Rehydrate(rec)); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	task, err := repo.FindByID(ctx, "ct-v")
+	if err != nil || task.Record().LevelVersion == nil || *task.Record().LevelVersion != 3 {
+		t.Fatalf("round trip: %+v %v", task, err)
+	}
+	if err := task.Complete(count.OutcomeRecountNeeded, countBase.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Update(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+}
