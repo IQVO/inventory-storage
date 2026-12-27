@@ -47,7 +47,7 @@ func buildServer(
 		BreakCase: &usecases.BreakCase{
 			Containers: a.containers, Stock: stockRepo, Locations: locationRepo, HandlingUnits: handlingUnits,
 			Events: publisher, Clock: clock, Placement: placement, UnitOfWork: uow, Levels: levels,
-			LocationTypes: locationTypes,
+			LocationTypes: locationTypes, LotDates: a.unusableLotDates,
 		},
 		GetContainer:      &usecases.GetContainer{Containers: a.containers},
 		ListBinContainers: &usecases.ListBinContainers{Containers: a.containers, Locations: locationRepo},

@@ -171,6 +171,9 @@ func TestBreakCaseMovesExactlyUnitsPerPackEachesAndEmptiesTheContainer(t *testin
 func TestBreakCaseAddsToAnExistingLooseUnit(t *testing.T) {
 	w := stowed(t)
 	other, _ := stock.NewLooseUnit("su-loose", "SKU-1", "S1-A-Z-1-1-1-2", 5, "S1", "seller-a")
+	// changed because: eaches merge only with the same lot and date, and the
+	// case's label says both.
+	other.WithLotDate(lotDate(t, "L1", "2027-03-01"))
 	if err := w.Stock.Save(ctx, other); err != nil {
 		t.Fatal(err)
 	}

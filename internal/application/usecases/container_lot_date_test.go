@@ -40,7 +40,7 @@ func newLotWorld(t *testing.T) *lotWorld {
 	t.Helper()
 	w := &lotWorld{cw: newCW(), log: &bytes.Buffer{}, counted: &unusableParts{}}
 	report := &usecases.UnusableLotDates{Logger: slog.New(slog.NewTextHandler(w.log, nil)), Metrics: w.counted}
-	w.Stow.LotDates = report
+	w.Stow.LotDates, w.Break.LotDates = report, report
 	w.bin(t, lotCaseBin.String(), "S1", 100, container.HandlingCase)
 	w.bin(t, lotCaseBin2.String(), "S1", 100, container.HandlingCase)
 	w.bin(t, lotLooseBin.String(), "S1", 100, container.HandlingEach)

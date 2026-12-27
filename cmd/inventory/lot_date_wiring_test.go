@@ -16,7 +16,7 @@ func TestBuildServer_ReportsUnusableContainerLabelText(t *testing.T) {
 	set := stagedAdapters()
 	set.unusableLotDates = report
 	s := buildServer(set, system.Clock{}, nil, noHandlingUnits{}, noLocationTypes{}, noServices{}, nil, nil)
-	if s.StowContainer.LotDates != report {
-		t.Fatal("a container stow must report the label text its unit could not take")
+	if s.StowContainer.LotDates != report || s.BreakCase.LotDates != report {
+		t.Fatal("a container stow and a case break must report the label text stock could not take")
 	}
 }
