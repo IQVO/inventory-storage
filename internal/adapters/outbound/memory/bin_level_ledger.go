@@ -55,7 +55,23 @@ func (l *BinLevelLedger) Advance(ctx context.Context, bin shared.BinId, sku shar
 	return level, nil
 }
 
-var _ ports.BinLevelLedger = (*BinLevelLedger)(nil)
+// BinVersion implements ports.BinLevelVersions.
+func (l *BinLevelLedger) BinVersion(_ context.Context, bin shared.BinId) (int64, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	var sum int64
+	for key, v := range l.versions {
+		if key.bin == bin {
+			sum += v
+		}
+	}
+	return sum, nil
+}
+
+var (
+	_ ports.BinLevelLedger   = (*BinLevelLedger)(nil)
+	_ ports.BinLevelVersions = (*BinLevelLedger)(nil)
+)
 
 // ListLevelPairsAfter implements ports.LevelPairs (ADR 0056): the union of
 // the stocked pairs and every pair this ledger has versioned, so a pair that

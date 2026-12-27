@@ -56,6 +56,9 @@ const (
 	OutcomeMatch Outcome = "MATCH"
 	OutcomeShort Outcome = "SHORT"
 	OutcomeOver  Outcome = "OVER"
+	// OutcomeRecountNeeded: the bin's level moved after the task was raised,
+	// so the floor count was not booked (ADR 0066).
+	OutcomeRecountNeeded Outcome = "RECOUNT_NEEDED"
 )
 
 // OutcomeOf compares a counted quantity with the ledger's.
@@ -85,6 +88,9 @@ type Record struct {
 	RaisedAt time.Time
 	ClosedAt time.Time
 	Version  int
+	// LevelVersion is the bin's level version when the task was raised
+	// (ADR 0066); nil for a task raised before it was recorded.
+	LevelVersion *int64
 }
 
 // Task is the CountTask aggregate: a request to count one bin.

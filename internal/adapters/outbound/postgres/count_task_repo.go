@@ -25,18 +25,18 @@ type CountTaskRepo struct{ pool *pgxpool.Pool }
 
 func NewCountTaskRepo(pool *pgxpool.Pool) *CountTaskRepo { return &CountTaskRepo{pool: pool} }
 
-const countTaskColumns = `id, site_id, bin_id, COALESCE(sku, ''), reason, due_at, blind, state, COALESCE(outcome, ''), raised_at, closed_at, version`
+const countTaskColumns = `id, site_id, bin_id, COALESCE(sku, ''), reason, due_at, blind, state, COALESCE(outcome, ''), raised_at, closed_at, version, level_version`
 
 // Insert relies on the partial unique index on the OPEN bin: a second trigger,
 // concurrent ones included, inserts nothing.
 func (r *CountTaskRepo) Insert(ctx context.Context, t *count.Task) (bool, error) {
 	rec := t.Record()
 	tag, err := querierFrom(ctx, r.pool).Exec(ctx, `
-		INSERT INTO count_tasks (id, site_id, bin_id, sku, reason, due_at, blind, state, raised_at, version)
-		VALUES ($1, $2, $3, NULLIF($4, ''), $5, $6, $7, $8, $9, $10)
+		INSERT INTO count_tasks (id, site_id, bin_id, sku, reason, due_at, blind, state, raised_at, version, level_version)
+		VALUES ($1, $2, $3, NULLIF($4, ''), $5, $6, $7, $8, $9, $10, $11)
 		ON CONFLICT (bin_id) WHERE state = 'OPEN' DO NOTHING
 	`, rec.ID, rec.SiteID.String(), rec.BinID.String(), rec.SKU.String(), string(rec.Reason), rec.DueAt.UTC(), rec.Blind,
-		string(rec.State), rec.RaisedAt.UTC(), rec.Version)
+		string(rec.State), rec.RaisedAt.UTC(), rec.Version, rec.LevelVersion)
 	if err != nil {
 		return false, err
 	}
@@ -170,7 +170,7 @@ func scanCountTask(row rowScanner) (*count.Task, error) {
 		site, bin, sku, reason, state, oc string
 		closedAt                          *time.Time
 	)
-	err := row.Scan(&rec.ID, &site, &bin, &sku, &reason, &rec.DueAt, &rec.Blind, &state, &oc, &rec.RaisedAt, &closedAt, &rec.Version)
+	err := row.Scan(&rec.ID, &site, &bin, &sku, &reason, &rec.DueAt, &rec.Blind, &state, &oc, &rec.RaisedAt, &closedAt, &rec.Version, &rec.LevelVersion)
 	if err != nil {
 		return nil, err
 	}

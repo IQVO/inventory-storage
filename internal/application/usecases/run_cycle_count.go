@@ -99,6 +99,44 @@ func (uc *RunCycleCount) ExecuteWithLines(ctx context.Context, binID shared.BinI
 	return result, nil
 }
 
+// bookForSKU books a count of one SKU of the bin (ADR 0066). The bin's other
+// stock is taken as unchanged, so the published quantities stay bin-wide, and
+// only units of sku can be marked Unlocated or named by an overage.
+func (uc *RunCycleCount) bookForSKU(ctx context.Context, binID shared.BinId, sku shared.SKU, counted shared.Quantity) error {
+	units, err := uc.Stock.FindByBin(ctx, binID)
+	if err != nil {
+		return err
+	}
+	binQty, locatable := locatableUnits(units)
+	var ofSKU []*stock.StockUnit
+	skuQty := shared.Quantity(0)
+	owners := map[shared.OwnerRef]bool{}
+	for _, u := range locatable {
+		if u.SKU() == sku {
+			ofSKU = append(ofSKU, u)
+			skuQty = skuQty.Add(u.Quantity())
+			owners[u.OwnerRef()] = true
+		}
+	}
+	countedBin := shared.Quantity(binQty.Int() - skuQty.Int() + counted.Int())
+	// An overage names the SKU only when one owner can be attributed.
+	var lines []CountLine
+	if len(owners) <= 1 {
+		line := CountLine{SKU: sku, Counted: counted}
+		for owner := range owners {
+			line.OwnerRef = owner
+		}
+		lines = []CountLine{line}
+	}
+	now := uc.Clock.Now()
+	return uc.Levels.Atomically(ctx, uc.UnitOfWork, func(ctx context.Context) error {
+		if _, err := uc.settle(ctx, now, binID, countedBin, binQty, ofSKU, lines); err != nil {
+			return err
+		}
+		return uc.Tasks.afterCount(ctx, binID, countedBin, binQty)
+	})
+}
+
 // settle books one count against the bin inside the unit of work: a match
 // completes it, an overage records OPEN CountOverages (ADR 0057), a shortfall
 // marks units Unlocated.

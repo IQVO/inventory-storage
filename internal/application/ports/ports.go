@@ -159,6 +159,13 @@ type BinLevelLedger interface {
 	Advance(ctx context.Context, bin shared.BinId, sku shared.SKU, owner shared.OwnerRef) (shared.BinLevel, error)
 }
 
+// BinLevelVersions reads how often a bin's levels have changed.
+type BinLevelVersions interface {
+	// BinVersion is the sum of the level versions of every (sku, owner) of
+	// bin: it grows with every level change there and with nothing else.
+	BinVersion(ctx context.Context, bin shared.BinId) (int64, error)
+}
+
 // LevelPairs lists the levels a resync re-emits (ADR 0056).
 type LevelPairs interface {
 	// ListLevelPairsAfter returns at most limit pairs strictly after

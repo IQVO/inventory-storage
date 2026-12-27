@@ -124,3 +124,18 @@ func TestLoadConfig_CountShortfallMode(t *testing.T) {
 		t.Fatalf("err = %v, want a refusal naming COUNT_SHORTFALL_MODE", err)
 	}
 }
+
+func TestLoadConfig_CountBookingIsOffByDefault(t *testing.T) {
+	env := validEnv()
+	for raw, on := range map[string]bool{"": false, "off": false, "ON": true} {
+		env["COUNT_BOOKING_MODE"] = raw
+		cfg, err := loadConfig(mapEnv(env))
+		if err != nil || cfg.countBooking != on {
+			t.Fatalf("COUNT_BOOKING_MODE=%q: on=%v err=%v, want %v", raw, cfg.countBooking, err, on)
+		}
+	}
+	env["COUNT_BOOKING_MODE"] = "kafka"
+	if _, err := loadConfig(mapEnv(env)); err == nil || !strings.Contains(err.Error(), "COUNT_BOOKING_MODE") {
+		t.Fatalf("err = %v, want a refusal naming COUNT_BOOKING_MODE", err)
+	}
+}

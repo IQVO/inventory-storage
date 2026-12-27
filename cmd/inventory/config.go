@@ -89,6 +89,10 @@ type config struct {
 	// "unit", marks every unit a cycle count shortfall touches wholly
 	// Unlocated.
 	exactShortfall bool
+
+	// countBooking is COUNT_BOOKING_MODE=on (ADR 0066): book the floor counts
+	// that arrive on TaskCompleted. Off by default.
+	countBooking bool
 }
 
 // defaultSlotPlanConsumerGroup is used when SLOT_PLAN_CONSUMER_GROUP is unset.
@@ -164,6 +168,12 @@ func loadConfig(get func(string) string) (config, error) {
 		cfg.exactShortfall = shortfall == "exact"
 	default:
 		return config{}, fmt.Errorf("COUNT_SHORTFALL_MODE=%q is not supported: use unit (default) or exact", get("COUNT_SHORTFALL_MODE"))
+	}
+	switch booking := strings.ToLower(strings.TrimSpace(or("COUNT_BOOKING_MODE", "off"))); booking {
+	case "off", "on":
+		cfg.countBooking = booking == "on"
+	default:
+		return config{}, fmt.Errorf("COUNT_BOOKING_MODE=%q is not supported: use off (default) or on", get("COUNT_BOOKING_MODE"))
 	}
 	cfg.slotPlanConsumerGroup = or("SLOT_PLAN_CONSUMER_GROUP", defaultSlotPlanConsumerGroup)
 	return cfg, nil

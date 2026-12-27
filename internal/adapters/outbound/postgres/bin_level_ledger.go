@@ -56,7 +56,20 @@ func (l *BinLevelLedger) Advance(ctx context.Context, bin shared.BinId, sku shar
 	return level, nil
 }
 
-var _ ports.BinLevelLedger = (*BinLevelLedger)(nil)
+// BinVersion implements ports.BinLevelVersions.
+func (l *BinLevelLedger) BinVersion(ctx context.Context, bin shared.BinId) (int64, error) {
+	var v int64
+	if err := querierFrom(ctx, l.pool).QueryRow(ctx,
+		`SELECT COALESCE(SUM(version), 0)::BIGINT FROM bin_sku_levels WHERE bin_id = $1`, bin.String()).Scan(&v); err != nil {
+		return 0, fmt.Errorf("postgres: read bin level version: %w", err)
+	}
+	return v, nil
+}
+
+var (
+	_ ports.BinLevelLedger   = (*BinLevelLedger)(nil)
+	_ ports.BinLevelVersions = (*BinLevelLedger)(nil)
+)
 
 // levelPairsPageQuery is one resync page: $1..$3 the excluded states, $4..$6
 // the cursor pair, $7 the limit.

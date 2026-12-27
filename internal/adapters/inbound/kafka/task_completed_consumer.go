@@ -61,7 +61,8 @@ var errPoison = errors.New("poison message")
 // relocation_ref are the additive fields of ADR 0039 that fulfillment-execution
 // emits for RELOCATE tasks only (absent on every other task type). request_ref
 // is the additive field of ADR 0041: the replenishment REQUEST id, on REPLENISH
-// tasks only; it mirrors relocation_ref of RELOCATE tasks.
+// tasks only; it mirrors relocation_ref of RELOCATE tasks. count_ref and
+// counted_quantity are on COUNT tasks only (ADR 0066).
 type taskCompletedData struct {
 	TaskID        string `json:"task_id"`
 	TaskType      string `json:"task_type"`
@@ -73,6 +74,8 @@ type taskCompletedData struct {
 	Quantity      *int   `json:"quantity"`
 	RelocationRef string `json:"relocation_ref"`
 	RequestRef    string `json:"request_ref"`
+	CountRef      string `json:"count_ref"`
+	Counted       *int   `json:"counted_quantity"`
 }
 
 // PickCompletionHandler is the use-case port the consumer drives, satisfied
@@ -91,6 +94,12 @@ type RelocationTaskHandler interface {
 // (ADR 0041), satisfied by *usecases.ApplyReplenishTask.
 type ReplenishTaskHandler interface {
 	Execute(ctx context.Context, in usecases.ReplenishTaskCompletion) (usecases.ReplenishTaskResult, error)
+}
+
+// CountTaskHandler is the use-case port for COUNT completions (ADR 0066),
+// satisfied by *usecases.ApplyCountTask.
+type CountTaskHandler interface {
+	Execute(ctx context.Context, in usecases.CountTaskCompletion) (usecases.CountTaskOutcome, error)
 }
 
 // DeadLetterWriter stores a dead-lettered message; satisfied by *kafkago.Writer.
@@ -121,6 +130,9 @@ type TaskCompletedConsumer struct {
 	// keeps the pre-ADR 0041 behaviour (a REPLENISH completion goes to
 	// Confirm, which ignores non-PICK tasks).
 	Replenish ReplenishTaskHandler
+	// Count books COUNT completions (ADR 0066). Optional: nil (the default,
+	// COUNT_BOOKING_MODE=off) leaves them to Confirm, which ignores them.
+	Count CountTaskHandler
 	// DeadLetter receives poison and exhausted messages. Required.
 	DeadLetter DeadLetterWriter
 	Logger     *slog.Logger
@@ -245,6 +257,10 @@ func (c *TaskCompletedConsumer) Handle(ctx context.Context, msg kafkago.Message)
 		return c.handleReplenish(ctx, e.ID(), data)
 	}
 
+	if data.TaskType == usecases.CountTaskType && c.Count != nil {
+		return c.handleCount(ctx, e.ID(), data)
+	}
+
 	result, err := c.Confirm.Execute(ctx, usecases.PickCompletion{
 		EventID:  e.ID(),
 		TaskID:   data.TaskID,
@@ -310,6 +326,28 @@ func (c *TaskCompletedConsumer) handleReplenish(ctx context.Context, id string, 
 		return err
 	}
 	c.logReplenish(ctx, id, data, result)
+	return nil
+}
+
+// handleCount books one COUNT completion (ADR 0066). Error classification is
+// that of handleRelocation.
+func (c *TaskCompletedConsumer) handleCount(ctx context.Context, id string, data taskCompletedData) error {
+	outcome, err := c.Count.Execute(ctx, usecases.CountTaskCompletion{
+		EventID:  id,
+		TaskID:   data.TaskID,
+		CountRef: data.CountRef,
+		FromBin:  data.FromBin,
+		SKU:      data.SKU,
+		Counted:  data.Counted,
+	})
+	if err != nil {
+		if errors.Is(err, usecases.ErrMalformedCountTask) {
+			return fmt.Errorf("%w: %w", errPoison, err)
+		}
+		return err
+	}
+	c.Logger.InfoContext(ctx, "task-completed COUNT handled",
+		"id", sanitizeLog(id), "task_id", sanitizeLog(data.TaskID), "count_ref", sanitizeLog(data.CountRef), "outcome", string(outcome))
 	return nil
 }
 

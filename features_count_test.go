@@ -4,12 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"slices"
 
 	"github.com/cucumber/godog"
+	kafkago "github.com/segmentio/kafka-go"
 
 	inboundhttp "github.com/claudioed/inventory-storage/internal/adapters/inbound/http"
+	inboundkafka "github.com/claudioed/inventory-storage/internal/adapters/inbound/kafka"
 	"github.com/claudioed/inventory-storage/internal/adapters/outbound/memory"
 	"github.com/claudioed/inventory-storage/internal/application/usecases"
 	"github.com/claudioed/inventory-storage/internal/domain/shared"
@@ -19,8 +22,11 @@ import (
 // over in-memory count repositories, with the level emitter wired into the pick
 // so LOW_AFTER_PICK fires as it does in cmd/inventory.
 type countWorld struct {
-	uc    *usecases.CountTasks
-	exact func()
+	uc       *usecases.CountTasks
+	exact    func()
+	consumer *inboundkafka.TaskCompletedConsumer
+	// delivered is the last floor count, for a redelivery.
+	delivered kafkago.Message
 }
 
 func (w *world) wireCounts(s *inboundhttp.Server) {
@@ -30,10 +36,15 @@ func (w *world) wireCounts(s *inboundhttp.Server) {
 	}
 	s.CountTasks = uc
 	s.RunCycleCount.Tasks = uc
+	ledger := memory.NewBinLevelLedger(w.stock)
+	uc.Versions = ledger
 	s.ConfirmPick.Levels = &usecases.BinLevelEmitter{
-		Ledger: memory.NewBinLevelLedger(w.stock), Locations: w.locations, Events: w.publisher, Clock: w.clock, Counts: uc,
+		Ledger: ledger, Locations: w.locations, Events: w.publisher, Clock: w.clock, Counts: uc,
 	}
-	w.counts = countWorld{uc: uc, exact: func() {
+	consumer := &inboundkafka.TaskCompletedConsumer{Logger: slog.Default(), Count: &usecases.ApplyCountTask{
+		Count: s.RunCycleCount, Tasks: uc, ProcessedEvents: memory.NewProcessedEventRepo(),
+	}}
+	w.counts = countWorld{uc: uc, consumer: consumer, exact: func() {
 		uc.ExactShortfall, s.RunCycleCount.ExactShortfall = true, true
 	}}
 }
@@ -45,6 +56,33 @@ type countTaskBody struct {
 	State   string `json:"state"`
 	Outcome string `json:"outcome"`
 	Blind   bool   `json:"blind"`
+}
+
+// theFloorCounts delivers fulfillment-execution's TaskCompleted for the bin's
+// OPEN count task.
+func (w *world) theFloorCounts(ctx context.Context, counted int, bin string) error {
+	tasks, err := w.countTasksOf(ctx, bin, "OPEN")
+	if err != nil || len(tasks) != 1 {
+		return fmt.Errorf("expected one OPEN task in %q, got %+v (%w)", bin, tasks, err)
+	}
+	value, err := json.Marshal(map[string]any{
+		"specversion": "1.0", "id": "ce-" + tasks[0].ID, "source": "/warehouse/fulfillment-execution",
+		"type": "com.warehouse.wes.fulfillment-execution.task.TaskCompleted", "subject": "task-1",
+		"time": "2026-08-21T22:00:00Z", "datacontenttype": "application/json",
+		"dataschema": "urn:warehouse:fulfillment-execution:events:TaskCompleted:v1",
+		"data": map[string]any{
+			"task_id": "task-1", "task_type": "COUNT", "count_ref": tasks[0].ID, "counted_quantity": counted, "from_bin": bin,
+		},
+	})
+	if err != nil {
+		return err
+	}
+	w.counts.delivered = kafkago.Message{Value: value}
+	return w.counts.consumer.Handle(ctx, w.counts.delivered)
+}
+
+func (w *world) theFloorCountIsDeliveredAgain(ctx context.Context) error {
+	return w.counts.consumer.Handle(ctx, w.counts.delivered)
 }
 
 func (w *world) countTasksOf(ctx context.Context, bin, state string) ([]countTaskBody, error) {
@@ -152,5 +190,7 @@ func (w *world) registerCountSteps(sc *godog.ScenarioContext) {
 	sc.Step(`^the count task of Bin "([^"]*)" completed with outcome "([^"]*)"$`, w.theCompletedTaskOutcome)
 	sc.Step(`^(\d+) "([^"]*)" events? (?:was|were) published$`, w.countEventsPublished)
 	sc.Step(`^the count cadence sweep runs$`, w.theCadenceSweepRuns)
+	sc.Step(`^the floor counts (\d+) in Bin "([^"]*)"$`, w.theFloorCounts)
+	sc.Step(`^the floor count is delivered again$`, w.theFloorCountIsDeliveredAgain)
 	sc.Step(`^Bin "([^"]*)" is at site "([^"]*)"$`, w.binIsAtSite)
 }
