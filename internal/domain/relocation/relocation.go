@@ -250,10 +250,13 @@ type draw struct {
 
 // drawPlan picks, without changing anything, how much to take from which
 // unit: the SKU's units in the source bin with usable quantity, ascending id.
+// A unit in a container is skipped: its eaches leave the bin only with the
+// container.
 func (r *Relocation) drawPlan(units []*stock.StockUnit) ([]draw, error) {
 	candidates := make([]*stock.StockUnit, 0, len(units))
 	for _, u := range units {
-		if u.SKU() == r.spec.SKU && u.BinID() == r.spec.FromBin && u.Usable().Int() > 0 && u.ReservableBy("") {
+		here := u.BinID() == r.spec.FromBin && !u.InContainer()
+		if here && u.SKU() == r.spec.SKU && u.Usable().Int() > 0 && u.ReservableBy("") {
 			candidates = append(candidates, u)
 		}
 	}
