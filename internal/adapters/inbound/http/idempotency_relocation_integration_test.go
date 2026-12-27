@@ -109,12 +109,10 @@ func TestIdempotency_Relocate_ReplayMovesStockOnce(t *testing.T) {
 	}
 }
 
-// A move of two dates answers one relocation that names a unit per date; the
-// replay answers the same bytes and creates no further unit.
-func TestIdempotency_Relocate_ReplayOfATwoDateMoveCreatesNoFurtherUnit(t *testing.T) {
-	pool := idempotencyDB(t)
-	fx := newIdempotencyFixture(t, pool)
-	seedRelocationBins(t, pool)
+// splitSourceIntoTwoDates turns the 10 seeded units into 3 of a later date, on
+// the unit drawn first, and 7 of an earlier one.
+func splitSourceIntoTwoDates(t *testing.T, pool *pgxpool.Pool) {
+	t.Helper()
 	if _, err := pool.Exec(context.Background(), `UPDATE stock_units SET quantity = 3, expires_on = '2028-01-01' WHERE id = 'su-idem-rel'`); err != nil {
 		t.Fatal(err)
 	}
@@ -126,6 +124,15 @@ func TestIdempotency_Relocate_ReplayOfATwoDateMoveCreatesNoFurtherUnit(t *testin
 	if err := postgres.NewStockRepo(pool).Save(context.Background(), second.WithLotDate(d)); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// A move of two dates answers one relocation that names a unit per date; the
+// replay answers the same bytes and creates no further unit.
+func TestIdempotency_Relocate_ReplayOfATwoDateMoveCreatesNoFurtherUnit(t *testing.T) {
+	pool := idempotencyDB(t)
+	fx := newIdempotencyFixture(t, pool)
+	seedRelocationBins(t, pool)
+	splitSourceIntoTwoDates(t, pool)
 
 	first := doRelocate(fx.router, "rel-key-dates", relocationBody(4))
 	replay := doRelocate(fx.router, "rel-key-dates", relocationBody(4))
