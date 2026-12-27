@@ -1785,8 +1785,10 @@ paths:
         Records an intra-site relocation (ADR 0039; slotting-optimization
         ADR 0010): quantity units of sku leave fromBin and arrive in toBin,
         both bins of siteCode. Only the usable (unreserved) quantity of the
-        SKU in fromBin can move. Both bins' occupancy, every touched
-        StockUnit, a new StockUnit in toBin, the relocation record and the
+        SKU in fromBin can move, and never the stock inside a tote or a
+        sealed case. toBin gets one new StockUnit per lot and expiry date
+        moved (ADR 0065). Both bins' occupancy, every touched
+        StockUnit, the new StockUnits, the relocation record and the one
         `StockRelocated` event (transactional outbox) commit in one
         transaction; a concurrent change to either bin or a touched unit is
         a 409 concurrent-modification and nothing moves.
@@ -1840,6 +1842,7 @@ paths:
                 legs:
                   - stockUnitId: su-164710cb-5e14-400b-849c-ed94d8256c6b
                     quantity: 12
+                    destinationStockUnitId: su-9a1e0f3c-2b4d-4c6e-8f00-112233445566
                 occurredAt: "2026-10-13T12:00:00Z"
         "400":
           description: >-
@@ -1955,7 +1958,7 @@ paths:
     get:
       operationId: getRelocation
       summary: Read one relocation
-      description: The applied relocation record (ADR 0039), with its source legs and destination StockUnit.
+      description: The applied relocation record (ADR 0039), with its source legs and destination StockUnits.
       tags: [Stock]
       parameters:
         - name: id
@@ -2056,7 +2059,9 @@ paths:
         409 `bin-handling-unit-mismatch` (fail closed). The first stow sets
         the container's site from the bin's site (a carton event carries no
         site) and creates the SEALED_CASE stock unit holding the case's
-        eaches; moving a stowed container to another bin of the same site
+        eaches, with the lot and expiry date of the case's label (text that
+        is not a lot or a date is left out and never refuses the stow, ADR
+        0065); moving a stowed container to another bin of the same site
         is allowed, to another site is 409 `container-not-at-site`.
         Stowing into the bin it is already in is a no-op.
 
@@ -2190,7 +2195,8 @@ paths:
       summary: Break a sealed case into loose eaches
       description: >-
         BreakCase (ADR 0045): the whole sealed case is opened and its eaches
-        move to loose stock of the same owner in `looseBin`. Full-quantity
+        move to loose stock of the same owner, lot and expiry date in
+        `looseBin` (never into a tote standing there). Full-quantity
         and conserving: exactly `unitsPerPack` eaches leave the SEALED_CASE
         unit and arrive as loose stock, and the container goes SEALED, OPEN,
         EMPTY in one transaction, with `CaseBroken` and `ContainerEmptied`
@@ -5403,6 +5409,14 @@ components:
           type: integer
           format: int32
           example: 12
+        destinationStockUnitId:
+          type: string
+          description: >-
+            The StockUnit in toBin this quantity went to. Legs of one lot and
+            expiry date share it. A response stored before stock was kept per
+            lot and expiry omits it: the quantity went to the relocation's
+            destinationStockUnitId.
+          example: su-9a1e0f3c-2b4d-4c6e-8f00-112233445566
 
     Relocation:
       type: object
@@ -5442,7 +5456,10 @@ components:
           example: plan-7/move-2
         destinationStockUnitId:
           type: string
-          description: The StockUnit created in toBin (site custody = siteCode).
+          description: >-
+            The first StockUnit created in toBin (site custody = siteCode).
+            A move of several lots or expiry dates creates one per lot and
+            date; each leg names its own.
           example: su-9a1e0f3c-2b4d-4c6e-8f00-112233445566
         legs:
           type: array
