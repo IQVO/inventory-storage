@@ -26,7 +26,8 @@ type stockReader interface {
 
 // StockLotDateContract pins that a stock unit's lot and expiry date survive a
 // save through every read of the port, that saving the unit again keeps them,
-// and that an undated unit reads back undated. repo must be empty.
+// and that an undated unit reads back undated. It covers units with a site and
+// units without one. repo must be empty.
 func StockLotDateContract(t *testing.T, repo stockReader) {
 	t.Helper()
 	want := map[string]stock.LotDate{
@@ -62,6 +63,32 @@ func StockLotDateContract(t *testing.T, repo stockReader) {
 
 	if got := findUnit(t, repo, "su-lot-only"); got.Reserved() != 2 || got.OwnerRef() != "seller-a" || got.ContainerLPN() != lotDateLPN {
 		t.Fatalf("the other facts changed: reserved %d owner %q container %q", got.Reserved(), got.OwnerRef(), got.ContainerLPN())
+	}
+	assertSitelessUnitKeepsItsLotDate(t, repo)
+}
+
+// assertSitelessUnitKeepsItsLotDate covers the unit a plain loose stow makes:
+// it records no site. A read that lost its date would erase it for good on the
+// next save, so the unit is saved again as read and checked once more.
+func assertSitelessUnitKeepsItsLotDate(t *testing.T, repo stockReader) {
+	t.Helper()
+	const id, sku = "su-siteless", shared.SKU("SKU-LD-SITELESS")
+	want := lotDate(t, "L-1", "2027-03-15")
+	unit, err := stock.NewStockUnit(id, sku, StockLotDateBin, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	saveUnit(t, repo, unit.WithLotDate(want))
+	for _, after := range []string{"the first save", "a second save"} {
+		got := findUnit(t, repo, id)
+		if got.SiteID() != "" || !got.LotDate().Equal(want) {
+			t.Fatalf("site-less unit after %s: site %q lot date %+v, want no site and %+v", after, got.SiteID(), got.LotDate(), want)
+		}
+		units, err := repo.FindBySKU(context.Background(), sku)
+		if err != nil || len(units) != 1 || !units[0].LotDate().Equal(want) {
+			t.Fatalf("FindBySKU after %s: %+v, %v, want one unit with %+v", after, units, err, want)
+		}
+		saveUnit(t, repo, got)
 	}
 }
 

@@ -35,11 +35,11 @@ func lotDateRow(t *testing.T, pool *pgxpool.Pool, id string) string {
 
 func TestStockRepo_LotDateContract(t *testing.T) {
 	pool := outboxDB(t)
-	lotDateExec(t, pool, `INSERT INTO bins (id, capacity, occupied) VALUES ($1, 100, 25)`, repocontract.StockLotDateBin.String())
+	lotDateExec(t, pool, `INSERT INTO bins (id, capacity, occupied) VALUES ($1, 100, 30)`, repocontract.StockLotDateBin.String())
 	repocontract.StockLotDateContract(t, postgres.NewStockRepo(pool))
 
 	// What is not recorded is NULL, never an empty string.
-	for id, want := range map[string]string{"su-dated": "-|-", "su-lot-only": "L-1|-", "su-date-only": "-|2028-02-29", "su-day-00": "L-2|2027-02-28"} {
+	for id, want := range map[string]string{"su-dated": "-|-", "su-lot-only": "L-1|-", "su-date-only": "-|2028-02-29", "su-day-00": "L-2|2027-02-28", "su-siteless": "L-1|2027-03-15"} {
 		if got := lotDateRow(t, pool, id); got != want {
 			t.Fatalf("%s stored %s, want %s", id, got, want)
 		}
