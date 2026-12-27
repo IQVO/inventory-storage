@@ -106,6 +106,12 @@ func run(ctx context.Context) error {
 		return err
 	}
 
+	// inventory.container_lot_date_unusable: label text stock could not take (ADR 0065).
+	adapters.unusableLotDates, err = newUnusableLotDates(logger)
+	if err != nil {
+		return err
+	}
+
 	adapters.exactShortfall = cfg.exactShortfall
 
 	// readiness gates GET /readyz (ADR-0020 §graceful shutdown): the drain
