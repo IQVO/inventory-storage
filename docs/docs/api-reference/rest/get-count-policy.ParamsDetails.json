@@ -1,0 +1,1 @@
+{"parameters":[{"name":"siteId","in":"path","required":true,"description":"The warehouse site.","schema":{"type":"string","example":"WH1"}}]}

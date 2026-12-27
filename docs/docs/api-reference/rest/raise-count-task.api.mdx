@@ -1,0 +1,70 @@
+---
+id: raise-count-task
+title: "Ask for a count of one bin"
+description: "Raises a MANUAL count task (ADR 0063) and emits CountTaskRaised. A bin has at most one OPEN task: when it already has one, that task is answered with 200 and nothing is raised. The cycle count of the bin completes the task."
+sidebar_label: "Ask for a count of one bin"
+hide_title: true
+hide_table_of_contents: true
+api: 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
+sidebar_class_name: "post api-method"
+info_path: docs/api-reference/rest/inventory-storage-api
+custom_edit_url: null
+hide_send_button: true
+---
+
+import MethodEndpoint from "@theme/ApiExplorer/MethodEndpoint";
+import ParamsDetails from "@theme/ParamsDetails";
+import RequestSchema from "@theme/RequestSchema";
+import StatusCodes from "@theme/StatusCodes";
+import OperationTabs from "@theme/OperationTabs";
+import TabItem from "@theme/TabItem";
+import Heading from "@theme/Heading";
+import Translate from "@docusaurus/Translate";
+
+<Heading
+  as={"h1"}
+  className={"openapi__heading"}
+  children={"Ask for a count of one bin"}
+>
+</Heading>
+
+<MethodEndpoint
+  method={"post"}
+  path={"/count-tasks"}
+  context={"endpoint"}
+>
+  
+</MethodEndpoint>
+
+
+
+Raises a MANUAL count task (ADR 0063) and emits CountTaskRaised. A bin has at most one OPEN task: when it already has one, that task is answered with 200 and nothing is raised. The cycle count of the bin completes the task.
+
+<Heading
+  id={"request"}
+  as={"h2"}
+  className={"openapi-tabs__heading"}
+>
+  <Translate id="theme.openapi.request.title">Request</Translate>
+</Heading>
+
+<ParamsDetails
+  {...require("./raise-count-task.ParamsDetails.json")}
+>
+  
+</ParamsDetails>
+
+<RequestSchema
+  {...require("./raise-count-task.RequestSchema.json")}
+>
+  
+</RequestSchema>
+
+<StatusCodes
+  {...require("./raise-count-task.StatusCodes.json")}
+>
+  
+</StatusCodes>
+
+
+      

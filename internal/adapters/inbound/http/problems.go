@@ -54,6 +54,7 @@ var (
 	// answers them, they carry the class of the question "is it a function of the request alone".
 	problemInvalidHoldReasonFilter = register("invalid-hold-reason", "reason must be DAMAGED, QC_PENDING, SUSPECT or OTHER", http.StatusBadRequest, classFinal)
 	problemInvalidOverageState     = register("invalid-overage-state", "state must be OPEN, APPROVED or REJECTED", http.StatusBadRequest, classFinal)
+	problemInvalidCountTaskState   = register("invalid-count-task-state", "state must be OPEN or COMPLETED", http.StatusBadRequest, classFinal)
 	problemInvalidOlderThanHours   = register("invalid-older-than-hours", "olderThanHours must be a non-negative integer", http.StatusBadRequest, classFinal)
 	problemInvalidLimit            = register("invalid-limit", "limit must be an integer between 1 and 500", http.StatusBadRequest, classFinal)
 	problemInvalidCursor           = register("invalid-cursor", "cursor is not a valid page token", http.StatusBadRequest, classFinal)

@@ -19,6 +19,8 @@ data:
   OUTBOX_RETENTION: {{ .Values.config.outboxRetention | quote }}
   ORDER_PICK_PROGRESS_RETENTION: {{ .Values.config.orderPickProgressRetention | quote }}
   BIN_LEVEL_RESYNC_ON_START: {{ .Values.config.binLevelResyncOnStart | quote }}
+  COUNT_SHORTFALL_MODE: {{ .Values.config.countShortfallMode | quote }}
+  COUNT_CADENCE_SWEEP_INTERVAL: {{ .Values.config.countCadenceSweepInterval | quote }}
   ENVIRONMENT: {{ .Values.environment | quote }}
   {{- if .Values.otel.enabled }}
   OTEL_EXPORTER_OTLP_ENDPOINT: {{ .Values.otel.endpoint | quote }}

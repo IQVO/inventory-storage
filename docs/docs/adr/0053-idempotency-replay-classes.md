@@ -110,6 +110,9 @@ question so that no problem type is unclassified. One problem type has one class
 | `count-lines-mismatch` | 422 | FINAL | The `lines` of a cycle count against its own `countedQuantity` (`cycle_count_overage.go` `validateCountLines`): a function of the request alone, answered before anything is read. |
 | `count-overage-closed` | 409 | RETRYABLE | `overage.Approve`/`Reject` on an overage already decided (`count_overage.go`, ADR 0057): depends on the overage's state, nothing committed. Terminal today but not a function of the request alone, like `held-unit-closed`: RETRYABLE. A retry under the SAME key of the decision that succeeded replays its 200; this answer reaches a decision made under another key. |
 | `count-overage-not-found` | 404 | FINAL | Ids `co-<uuid>` are minted here (`count_overage_repo.go`) and never deleted; only this service creates overages. Same condition as `held-unit-not-found`. |
+| `count-policy-not-found` | 404 | FINAL | A read route only (ADR 0063); no keyed route answers it. |
+| `count-shortfall-mode-unit` | 409 | RETRYABLE | A policy PUT (ADR 0063) under `COUNT_SHORTFALL_MODE=unit`: depends on the server mode, nothing committed. |
+| `count-task-not-found` | 404 | FINAL | A read route only (ADR 0063); ids are minted here and never deleted. |
 | `counted-quantity-required` | 400 | FINAL | Validation of the request's own fields or parameters: a function of the request alone. |
 | `dependency-unavailable` | 503 | RETRYABLE | A 503 is a 5xx: never stored (`/readyz`). |
 | `dot-hazard-class-not-applicable` | 400 | FINAL | Validation of the request's own fields or parameters: a function of the request alone. |
@@ -140,6 +143,9 @@ question so that no problem type is unclassified. One problem type has one class
 | `invalid-older-than-hours` | 400 | FINAL | Validation of the request's own fields or parameters: a function of the request alone. |
 | `invalid-overage-decision` | 422 | FINAL | Validation of the request's own fields or parameters: a function of the request alone. |
 | `invalid-overage-state` | 400 | FINAL | Validation of the request's own fields or parameters: a function of the request alone. |
+| `invalid-count-observation` | 422 | FINAL | Validation of the request's own fields or parameters: a function of the request alone. |
+| `invalid-count-policy` | 422 | FINAL | Validation of the request's own fields or parameters: a function of the request alone. |
+| `invalid-count-task-state` | 400 | FINAL | Validation of the request's own fields or parameters: a function of the request alone. |
 | `invalid-owner-ref` | 400 | FINAL | Validation of the request's own fields or parameters: a function of the request alone. |
 | `invalid-relocation-reason` | 422 | FINAL | Validation of the request's own fields or parameters: a function of the request alone. |
 | `invalid-report-query` | 400 | FINAL | Validation of the request's own fields or parameters: a function of the request alone. |

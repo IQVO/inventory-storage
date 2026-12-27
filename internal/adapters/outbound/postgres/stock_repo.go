@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -41,16 +42,17 @@ func NewStockRepo(pool *pgxpool.Pool) *StockRepo {
 // second Save in the same flow (ADR 0019 §"Save and the in-memory version").
 func (r *StockRepo) Save(ctx context.Context, unit *stock.StockUnit) error {
 	tag, err := querierFrom(ctx, r.pool).Exec(ctx, `
-		INSERT INTO stock_units (id, sku, bin_id, quantity, reserved, state, site_id, version, owner_ref, pack_state, container_lpn)
-		VALUES ($1, $2, $3, $4, $5, $6, NULLIF($7, ''), $8, NULLIF($10, ''), NULLIF($11, ''), NULLIF($12, ''))
+		INSERT INTO stock_units (id, sku, bin_id, quantity, reserved, state, site_id, version, owner_ref, pack_state, container_lpn, lot, expires_on)
+		VALUES ($1, $2, $3, $4, $5, $6, NULLIF($7, ''), $8, NULLIF($10, ''), NULLIF($11, ''), NULLIF($12, ''), NULLIF($13, ''), NULLIF($14, '')::date)
 		ON CONFLICT (id) DO UPDATE SET
 			sku = EXCLUDED.sku, bin_id = EXCLUDED.bin_id,
 			quantity = EXCLUDED.quantity, reserved = EXCLUDED.reserved, state = EXCLUDED.state,
 			site_id = COALESCE(EXCLUDED.site_id, stock_units.site_id),
+			lot = EXCLUDED.lot, expires_on = EXCLUDED.expires_on,
 			version = stock_units.version + 1
 		WHERE stock_units.version = $9
 	`, unit.ID(), unit.SKU().String(), unit.BinID().String(), unit.Quantity().Int(), unit.Reserved().Int(), string(unit.State()), unit.SiteID().String(), unit.Version(), unit.Version(),
-		unit.OwnerRef().String(), packStateColumn(unit), unit.ContainerLPN())
+		unit.OwnerRef().String(), packStateColumn(unit), unit.ContainerLPN(), unit.LotDate().Lot(), unit.LotDate().ExpiresOn())
 	if err != nil {
 		return err
 	}
@@ -109,7 +111,7 @@ func (r *StockRepo) NextID(_ context.Context) (string, error) {
 }
 
 // stockUnitColumns is the SELECT list scanStockUnit reads.
-const stockUnitColumns = `id, sku, bin_id, quantity, reserved, state, site_id, version, owner_ref, pack_state, container_lpn`
+const stockUnitColumns = `id, sku, bin_id, quantity, reserved, state, site_id, version, owner_ref, pack_state, container_lpn, lot, expires_on`
 
 // packStateColumn stores LOOSE as NULL (the pre-container meaning) and a
 // sealed case as SEALED_CASE.
@@ -127,8 +129,9 @@ type rowScanner interface {
 func scanStockUnit(row rowScanner) (*stock.StockUnit, error) {
 	var id, skuStr, binStr, state string
 	var quantity, reserved, version int
-	var siteID, owner, pack, container *string
-	if err := row.Scan(&id, &skuStr, &binStr, &quantity, &reserved, &state, &siteID, &version, &owner, &pack, &container); err != nil {
+	var siteID, owner, pack, container, lot *string
+	var expiresOn *time.Time
+	if err := row.Scan(&id, &skuStr, &binStr, &quantity, &reserved, &state, &siteID, &version, &owner, &pack, &container, &lot, &expiresOn); err != nil {
 		return nil, err
 	}
 	sku, err := rehydrateSKU(skuStr)
@@ -147,16 +150,20 @@ func scanStockUnit(row rowScanner) (*stock.StockUnit, error) {
 	if err != nil {
 		return nil, fmt.Errorf("stock unit %q: %w", id, err)
 	}
+	lotDate, err := rehydrateLotDate(lot, expiresOn)
+	if err != nil {
+		return nil, fmt.Errorf("stock unit %q: %w", id, err)
+	}
 	if siteID != nil {
 		// Site custody recorded: hydrate it as a validated fact.
 		site, err := shared.NewSiteID(*siteID)
 		if err != nil {
 			return nil, fmt.Errorf("stock unit %q: %w", id, err)
 		}
-		return withContainer(withOwnership(stock.RehydrateStockUnitAtSite(id, sku, binID, qty, res, stock.State(state), site, version), owner, pack), container), nil
+		return withContainer(withOwnership(stock.RehydrateStockUnitAtSite(id, sku, binID, qty, res, stock.State(state), site, version), owner, pack), container).WithLotDate(lotDate), nil
 	}
 	// Legacy site-less row: no custody fact, never transfer-allocatable.
-	return withContainer(withOwnership(stock.RehydrateStockUnit(id, sku, binID, qty, res, stock.State(state), version), owner, pack), container), nil
+	return withContainer(withOwnership(stock.RehydrateStockUnit(id, sku, binID, qty, res, stock.State(state), version), owner, pack), container).WithLotDate(lotDate), nil
 }
 
 // withOwnership applies the nullable owner_ref / pack_state columns: NULL is

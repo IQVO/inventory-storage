@@ -106,6 +106,8 @@ func run(ctx context.Context) error {
 		return err
 	}
 
+	adapters.exactShortfall = cfg.exactShortfall
+
 	// readiness gates GET /readyz (ADR-0020 §graceful shutdown): the drain
 	// gate (SetNotReady is called as the FIRST step of the shutdown
 	// sequence, see shutdown.go, before the HTTP server stops accepting
@@ -157,6 +159,8 @@ func run(ctx context.Context) error {
 		return err
 	}
 	server := buildServer(adapters, system.Clock{}, lookup.lookup, lookup.handlingUnits, lookup.locationTypes, lookup.services, reservationMetrics, readiness)
+	stopCadence := startCountCadence(adapters.countProgramme(system.Clock{}), envDuration(logger, "COUNT_CADENCE_SWEEP_INTERVAL", 0), logger)
+	defer stopCadence()
 	httpServer := &http.Server{
 		Addr:              cfg.httpAddr,
 		Handler:           inboundhttp.NewRouter(server, logger, cfg.serviceName),

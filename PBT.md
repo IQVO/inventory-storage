@@ -10,12 +10,13 @@ E nothing to test).
 
 | Package | Class | What | Tests |
 |---|---|---|---|
-| `domain/stock` | A | `StockUnit` (Reserve, ReserveFor, ReserveWhole, ReleaseReservation, Pick, RelocateOut, AddQuantity, MoveTo, MarkUnlocated) | `TestStockUnitModelProp` (+`Coverage`), upgraded from wave 1 |
+| `domain/stock` | A | `StockUnit` (Reserve, ReserveFor, ReserveWhole, ReleaseReservation, Pick, RelocateOut, AddQuantity, MoveTo, MarkUnlocated, SplitOffUnlocated) | `TestStockUnitModelProp` (+`Coverage`), upgraded from wave 1 |
 | `domain/stock` | A | `CountOverage` (ResolveSKU, Approve, Reject) | `TestCountOverageModelProp` (+`Coverage`) |
 | `domain/stock` | A | `HeldUnit` (Decide, Reserve, WithLPNs) | `TestHeldUnitModelProp` (+`Coverage`) |
 | `domain/stock` | A | `StagedStock` (Receive, Stow, Hold) | `TestStagedStockModelProp` (+`Coverage`) |
 | `domain/stock` | D | enum parsers (overage state/decision, hold reason, receiving hold reason, disposition, pack state) | `FuzzParseStockValues` |
-| `domain/reservation` | A | `Reservation` (Revoke, Confirm, Expire, IsExpired) | `TestReservationLifecycleProp` (+`Coverage`), upgraded from wave 1 |
+| `domain/stock` | B/D | `LotDate` (NewLotDate, Equal, CompareDate) | `TestLotDateCalendarProp`, `FuzzNewLotDate` |
+| `domain/reservation` | A | `Reservation` (Revoke, Confirm, Expire, IsExpired, MoveAllocation) | `TestReservationLifecycleProp` (+`Coverage`), upgraded from wave 1; `TestMoveAllocationConservesQuantityProp` |
 | `domain/reservation` | B | `PageAfter.Admits` keyset cursor | `TestPageAfterAdmitsProp`; wave 1 `FuzzValidLineNo` |
 | `domain/container` | A | `Container` (Stow, Break, Decant, EmptyWhole) | `TestContainerModelProp` (+`Coverage`) |
 | `domain/container` | A | `Tote` (PlaceIn) | `TestToteModelProp` (+`Coverage`) |
@@ -65,6 +66,7 @@ printed a seed; the fuzz targets wrote a crasher), then the code was restored an
 | `FuzzValidLineNo` | `internal/domain/reservation` | any int | agrees with 1..MaxLineNo |
 | `FuzzValueObjects` | `internal/domain/shared` | any string | owner ref / site id / SKU / bin id agree with their documented shape, accepted values round trip |
 | `FuzzParseStockValues` | `internal/domain/stock` | any string | each enum parser accepts exactly its names unchanged, refuses the rest with its sentinel |
+| `FuzzNewLotDate` | `internal/domain/stock` | lot and date strings from a label or a row | refused with a named error, or a real calendar date whose text parses back to an equal value |
 | `FuzzParseHandlingUnit` | `internal/domain/container` | bin handling unit from the layout | agrees with an ASCII case-folding oracle; a bin takes sealed cases xor loose |
 | `FuzzNewRelocationSpec` | `internal/domain/relocation` | every relocation field | accepted spec kept as given, else a documented error; `ParseReason` exact |
 | `FuzzNewPackLevel` | `internal/domain/packaging` | a pack-level master-data row | accepted row in shape, GTINs re-parse to themselves, else `ErrInvalidPackLevel` |

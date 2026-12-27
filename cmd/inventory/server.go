@@ -39,7 +39,7 @@ func buildServer(
 		ConfirmPick:                &usecases.ConfirmPick{Stock: stockRepo, Locations: locationRepo, Reservations: reservationRepo, Events: publisher, Clock: clock, UnitOfWork: uow, Levels: levels, Containers: a.containers},
 		GetUsable:                  &usecases.GetUsable{Stock: stockRepo},
 		GetReservationsByDemandRef: &usecases.GetReservationsByDemandRef{Stock: stockRepo, Reservations: reservationRepo, Events: publisher, Clock: clock, UnitOfWork: uow, Levels: levels},
-		RunCycleCount:              &usecases.RunCycleCount{Stock: stockRepo, Events: publisher, Clock: clock, UnitOfWork: uow, Levels: levels, Containers: a.containers, Overages: a.overages},
+		RunCycleCount:              &usecases.RunCycleCount{Stock: stockRepo, Events: publisher, Clock: clock, UnitOfWork: uow, Levels: levels, Containers: a.containers, Overages: a.overages, Allocations: a.allocations, ExactShortfall: a.exactShortfall, Tasks: a.countProgramme(clock)}, CountTasks: a.countProgramme(clock),
 		StowContainer: &usecases.StowContainer{
 			Containers: a.containers, Stock: stockRepo, Locations: locationRepo, HandlingUnits: handlingUnits,
 			Events: publisher, Clock: clock, Placement: placement, UnitOfWork: uow, Levels: levels, Staged: a.stagedDraw(),

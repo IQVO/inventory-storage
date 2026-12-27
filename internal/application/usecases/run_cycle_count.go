@@ -49,6 +49,16 @@ type RunCycleCount struct {
 	// transaction (ADR 0057). Optional: nil leaves an overage reported as a
 	// discrepancy only.
 	Overages ports.CountOverageRepo
+	// ExactShortfall is COUNT_SHORTFALL_MODE=exact (ADR 0062): a shortfall
+	// removes exactly the missing eaches, splitting a unit when needed. False
+	// (the default) marks every touched unit wholly Unlocated.
+	ExactShortfall bool
+	// Allocations re-points the reservations of reserved eaches an exact
+	// shortfall splits off. Required when ExactShortfall is set.
+	Allocations ports.AllocationReassigner
+	// Tasks completes the bin's open count task and applies the count
+	// triggers, in the count's transaction (ADR 0063). Optional.
+	Tasks *CountTasks
 }
 
 // Execute counts the bin as one bin-wide quantity, with no per-SKU breakdown.
@@ -77,7 +87,10 @@ func (uc *RunCycleCount) ExecuteWithLines(ctx context.Context, binID shared.BinI
 	err = uc.Levels.Atomically(ctx, uc.UnitOfWork, func(ctx context.Context) error {
 		r, err := uc.settle(ctx, now, binID, countedQty, systemQty, locatable, lines)
 		result = r
-		return err
+		if err != nil {
+			return err
+		}
+		return uc.Tasks.afterCount(ctx, binID, countedQty, systemQty)
 	})
 	if err != nil {
 		return CycleCountResult{}, err
@@ -119,9 +132,6 @@ func (uc *RunCycleCount) settle(ctx context.Context, now time.Time, binID shared
 		return r, nil
 	}
 
-	// Simplification: a unit touched by the shortfall is marked fully
-	// Unlocated (rather than split across located/lost portions),
-	// leaving finer-grained reconciliation to a follow-up stow/count.
 	shortfall, _ := systemQty.Sub(countedQty)
 	if err := uc.markShortfallUnlocated(ctx, binID, locatable, shortfall, now); err != nil {
 		return CycleCountResult{}, err
@@ -145,35 +155,28 @@ func locatableUnits(units []*stock.StockUnit) (shared.Quantity, []*stock.StockUn
 	return systemQty, locatable
 }
 
-// markShortfallUnlocated flags locatable units as Unlocated, in order, until
-// the counted shortfall is covered, persisting each unit and raising an
-// ItemUnlocated event per unit with the portion it contributed to the
-// shortfall.
+// markShortfallUnlocated flags stock as Unlocated until the counted shortfall
+// is covered, persisting each unit and raising an ItemUnlocated event per unit
+// with the portion it contributed to the shortfall. A unit the shortfall only
+// partly consumes is marked wholly Unlocated, or with ExactShortfall split
+// (ADR 0062).
 func (uc *RunCycleCount) markShortfallUnlocated(ctx context.Context, binID shared.BinId, locatable []*stock.StockUnit, shortfall shared.Quantity, now time.Time) error {
-	type pick struct {
-		unit *stock.StockUnit
-		take shared.Quantity
+	choose := wholeUnitPicks
+	if uc.ExactShortfall {
+		choose = exactShortfallPicks
 	}
-	var picks []pick
-	for _, unit := range locatable {
-		if shortfall.Int() == 0 {
-			break
-		}
-		take := unit.Quantity()
-		if !shortfall.GreaterThan(take) {
-			take = shortfall
-		}
-		picks = append(picks, pick{unit, take})
-		shortfall, _ = shortfall.Sub(take)
-	}
-	// The units are chosen in locatable order and written in ascending id
+	picks := choose(locatable, shortfall)
+	// The units are chosen in pick order and written in ascending id
 	// (ADR 0059).
 	sort.SliceStable(picks, func(i, j int) bool { return picks[i].unit.ID() < picks[j].unit.ID() })
+	var moves []reservedMove
 	for _, p := range picks {
-		unit, take := p.unit, p.take
-		unit.MarkUnlocated()
-		if err := uc.Stock.Save(ctx, unit); err != nil {
+		unit, move, err := uc.takeOut(ctx, p)
+		if err != nil {
 			return err
+		}
+		if move.qty.Int() > 0 {
+			moves = append(moves, move)
 		}
 		if err := uc.Levels.TrackFor(ctx, shared.BinLevelCount, binID, unit.SKU(), unit.OwnerRef()); err != nil {
 			return err
@@ -181,11 +184,12 @@ func (uc *RunCycleCount) markShortfallUnlocated(ctx context.Context, binID share
 		if err := emptyContainerOfUnit(ctx, uc.Containers, uc.Events, uc.Clock, unit, shared.ContainerEmptiedUnlocated); err != nil {
 			return err
 		}
-		if err := uc.Events.Publish(ctx, shared.NewItemUnlocated(now, unit.ID(), unit.SKU(), binID, take)); err != nil {
+		if err := uc.Events.Publish(ctx, shared.NewItemUnlocated(now, unit.ID(), unit.SKU(), binID, p.take)); err != nil {
 			return err
 		}
 	}
-	return nil
+	// Reservations are written after every stock unit (ADR 0059).
+	return uc.moveReserved(ctx, moves)
 }
 
 // complete publishes CycleCountCompleted and assembles the use case's

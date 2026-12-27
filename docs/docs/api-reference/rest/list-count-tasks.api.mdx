@@ -1,0 +1,70 @@
+---
+id: list-count-tasks
+title: "List count tasks"
+description: "The bins the count programme asks to have counted (ADR 0063), oldest first (ties by id), keyset-paginated. No task carries an expected quantity. Side-effect-free."
+sidebar_label: "List count tasks"
+hide_title: true
+hide_table_of_contents: true
+api: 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
+sidebar_class_name: "get api-method"
+info_path: docs/api-reference/rest/inventory-storage-api
+custom_edit_url: null
+hide_send_button: true
+---
+
+import MethodEndpoint from "@theme/ApiExplorer/MethodEndpoint";
+import ParamsDetails from "@theme/ParamsDetails";
+import RequestSchema from "@theme/RequestSchema";
+import StatusCodes from "@theme/StatusCodes";
+import OperationTabs from "@theme/OperationTabs";
+import TabItem from "@theme/TabItem";
+import Heading from "@theme/Heading";
+import Translate from "@docusaurus/Translate";
+
+<Heading
+  as={"h1"}
+  className={"openapi__heading"}
+  children={"List count tasks"}
+>
+</Heading>
+
+<MethodEndpoint
+  method={"get"}
+  path={"/count-tasks"}
+  context={"endpoint"}
+>
+  
+</MethodEndpoint>
+
+
+
+The bins the count programme asks to have counted (ADR 0063), oldest first (ties by id), keyset-paginated. No task carries an expected quantity. Side-effect-free.
+
+<Heading
+  id={"request"}
+  as={"h2"}
+  className={"openapi-tabs__heading"}
+>
+  <Translate id="theme.openapi.request.title">Request</Translate>
+</Heading>
+
+<ParamsDetails
+  {...require("./list-count-tasks.ParamsDetails.json")}
+>
+  
+</ParamsDetails>
+
+<RequestSchema
+  {...require("./list-count-tasks.RequestSchema.json")}
+>
+  
+</RequestSchema>
+
+<StatusCodes
+  {...require("./list-count-tasks.StatusCodes.json")}
+>
+  
+</StatusCodes>
+
+
+      

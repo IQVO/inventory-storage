@@ -107,6 +107,8 @@ grep -q 'OUTBOX_MAX_ATTEMPTS: "20"' <<<"$configmap" || fail "OUTBOX_MAX_ATTEMPTS
 grep -q 'BIN_LEVEL_RESYNC_ON_START: "false"' <<<"$configmap" || fail "BIN_LEVEL_RESYNC_ON_START must render at the code default false (ADR 0056)"
 resync_on="$(render --set config.binLevelResyncOnStart=true --show-only templates/configmap.yaml)"
 grep -q 'BIN_LEVEL_RESYNC_ON_START: "true"' <<<"$resync_on" || fail "config.binLevelResyncOnStart is not rendered into the ConfigMap"
+grep -q 'COUNT_CADENCE_SWEEP_INTERVAL: "0"' <<<"$configmap" || fail "COUNT_CADENCE_SWEEP_INTERVAL must render off (ADR 0063)"
+grep -q 'COUNT_SHORTFALL_MODE: "unit"' <<<"$configmap" || fail "COUNT_SHORTFALL_MODE must render at the code default unit (ADR 0062)"
 grep -q 'KAFKA_BROKERS: "kafka.invalid:9092"' <<<"$configmap" || fail "KAFKA_BROKERS must always be rendered into the ConfigMap"
 
 # The other workloads read their own explicit env and must NOT inherit the

@@ -6,6 +6,7 @@ import (
 
 	"github.com/claudioed/inventory-storage/internal/application/usecases"
 	"github.com/claudioed/inventory-storage/internal/domain/container"
+	"github.com/claudioed/inventory-storage/internal/domain/count"
 	"github.com/claudioed/inventory-storage/internal/domain/location"
 	"github.com/claudioed/inventory-storage/internal/domain/product"
 	"github.com/claudioed/inventory-storage/internal/domain/relocation"
@@ -15,7 +16,7 @@ import (
 )
 
 // statusGroups map the errors of one feature each, ahead of the shared switch.
-var statusGroups = []func(error) (int, bool){notFoundStatus, countOverageStatus, locationStateStatus}
+var statusGroups = []func(error) (int, bool){notFoundStatus, countOverageStatus, countTaskStatus, locationStateStatus}
 
 // statusFor maps a typed domain/application error to an HTTP status code.
 func statusFor(err error) int {
@@ -140,6 +141,21 @@ func countOverageStatus(err error) (int, bool) {
 	return 0, false
 }
 
+// countTaskStatus maps the count programme's errors (ADR 0063).
+func countTaskStatus(err error) (int, bool) {
+	switch {
+	case errors.Is(err, usecases.ErrCountTaskNotFound),
+		errors.Is(err, usecases.ErrCountPolicyNotFound):
+		return http.StatusNotFound, true
+	case errors.Is(err, count.ErrInvalidPolicy),
+		errors.Is(err, usecases.ErrInvalidCountObservation):
+		return http.StatusUnprocessableEntity, true
+	case errors.Is(err, usecases.ErrCountShortfallModeUnit):
+		return http.StatusConflict, true
+	}
+	return 0, false
+}
+
 // problemBaseURI is the namespace for this service's RFC 7807 "type" URIs.
 // It does not need to resolve to a real page — it's an identifier, unique
 // per distinct error category in this service.
@@ -163,7 +179,7 @@ type problemInfo struct {
 // problemFor matches the FIRST entry whose target equals (or wraps) the
 // error, exactly as the switch it replaced evaluated errors.Is top-to-bottom.
 func problemCatalog() []problemEntry {
-	return append(baseProblemCatalog(), countOverageProblems()...)
+	return append(append(baseProblemCatalog(), countOverageProblems()...), countTaskProblems()...)
 }
 
 // problemEntry pins one sentinel to its problem type.
@@ -187,6 +203,17 @@ func countOverageProblems() []problemEntry {
 		{usecases.ErrCountQuantityTooLarge, problemInfo{"count-quantity-too-large", "The surplus found is larger than the ledger can book", classFinal}},
 		{stock.ErrCountOverageClosed, problemInfo{"count-overage-closed", "Count overage already has a final decision", classRetryable}},
 		{usecases.ErrBinSiteUnknown, problemInfo{"bin-site-unknown", "The bin has no known site to book stock into", classRetryable}},
+	}
+}
+
+// countTaskProblems are the count programme's problem types (ADR 0063).
+func countTaskProblems() []problemEntry {
+	return []problemEntry{
+		{usecases.ErrCountTaskNotFound, problemInfo{"count-task-not-found", "Count task not found", classFinal}},
+		{usecases.ErrCountPolicyNotFound, problemInfo{"count-policy-not-found", "The site has no count policy", classFinal}},
+		{count.ErrInvalidPolicy, problemInfo{"invalid-count-policy", "The count policy is invalid", classFinal}},
+		{usecases.ErrInvalidCountObservation, problemInfo{"invalid-count-observation", "The count observation is invalid", classFinal}},
+		{usecases.ErrCountShortfallModeUnit, problemInfo{"count-shortfall-mode-unit", "Automatic count triggers require the exact shortfall mode", classRetryable}},
 	}
 }
 

@@ -19,6 +19,7 @@ type unitModel struct {
 	site          shared.SiteID
 	owner         shared.OwnerRef
 	sealed        bool
+	lotDate       LotDate
 }
 
 // gone reports a state whose quantity can never be used: unlocated, removed or held.
@@ -232,8 +233,8 @@ func (h *unitHarness) compare(t *rapid.T, after string) {
 	if u.Quantity().Int() != m.qty || u.Reserved().Int() != m.reserved || u.State() != m.state {
 		t.Fatalf("after %s: unit qty=%d reserved=%d state=%s, model %+v", after, u.Quantity(), u.Reserved(), u.State(), m)
 	}
-	if u.BinID() != m.bin || u.SiteID() != m.site || u.OwnerRef() != m.owner {
-		t.Fatalf("after %s: unit bin=%s site=%s owner=%s, model %+v", after, u.BinID(), u.SiteID(), u.OwnerRef(), m)
+	if u.BinID() != m.bin || u.SiteID() != m.site || u.OwnerRef() != m.owner || u.LotDate() != m.lotDate {
+		t.Fatalf("after %s: unit bin=%s site=%s owner=%s lotDate=%+v, model %+v", after, u.BinID(), u.SiteID(), u.OwnerRef(), u.LotDate(), m)
 	}
 	if u.Usable().Int() != m.usable() || u.IsLoose() == m.sealed {
 		t.Fatalf("after %s: usable=%d loose=%v, model usable=%d sealed=%v", after, u.Usable(), u.IsLoose(), m.usable(), m.sealed)
@@ -261,7 +262,7 @@ func (h *unitHarness) check(t *rapid.T) {
 		t.Fatalf("version %d, want 1 (only the repository bumps it)", u.Version())
 	}
 	back := RehydrateStockUnitAtSite(u.ID(), u.SKU(), u.BinID(), u.Quantity(), u.Reserved(), u.State(), u.SiteID(), u.Version()).
-		WithOwnership(u.OwnerRef(), u.PackState()).WithContainer(u.ContainerLPN())
+		WithOwnership(u.OwnerRef(), u.PackState()).WithContainer(u.ContainerLPN()).WithLotDate(u.LotDate())
 	if unitView(back) != unitView(u) {
 		t.Fatalf("rehydrate round trip: %+v != %+v", unitView(back), unitView(u))
 	}
@@ -277,6 +278,7 @@ type stockUnitView struct {
 	site            shared.SiteID
 	owner           shared.OwnerRef
 	pack            PackState
+	lotDate         LotDate
 	version, usable int
 }
 
@@ -284,13 +286,14 @@ func unitView(u *StockUnit) stockUnitView {
 	return stockUnitView{
 		id: u.ID(), lpn: u.ContainerLPN(), sku: u.SKU(), bin: u.BinID(), qty: u.Quantity(), reserved: u.Reserved(),
 		state: u.State(), site: u.SiteID(), owner: u.OwnerRef(), pack: u.PackState(), version: u.Version(), usable: u.Usable().Int(),
+		lotDate: u.LotDate(),
 	}
 }
 
 func (h *unitHarness) actions() map[string]func(*rapid.T) {
 	return map[string]func(*rapid.T){
 		"reserve": h.reserve, "reserveFor": h.reserveFor, "reserveWhole": h.reserveWhole,
-		"release": h.release, "pick": h.pick, "relocateOut": h.relocateOut, "add": h.add,
+		"release": h.release, "pick": h.pick, "relocateOut": h.relocateOut, "splitOff": h.splitOff, "add": h.add,
 		"moveTo": h.moveTo, "unlocate": h.unlocate, "observe": h.observe,
 	}
 }
@@ -322,7 +325,11 @@ func newUnitHarness(t *rapid.T) *unitHarness {
 	if err != nil {
 		t.Fatalf("new unit: %v", err)
 	}
-	return &unitHarness{u: u, m: m, other: other}
+	m.lotDate = LotDate{
+		lot:       rapid.SampledFrom([]string{"", "L-1"}).Draw(t, "lot"),
+		expiresOn: rapid.SampledFrom([]string{"", "2027-03-15"}).Draw(t, "expiresOn"),
+	}
+	return &unitHarness{u: u.WithLotDate(m.lotDate), m: m, other: other}
 }
 
 func runStockUnitModel(t *rapid.T, cov *modelCoverage) {
@@ -344,4 +351,34 @@ func TestStockUnitModelPropCoverage(t *testing.T) {
 	cov := newModelCoverage()
 	rapid.Check(t, func(t *rapid.T) { runStockUnitModel(t, cov) })
 	cov.require(t, string(StateReserved), string(StatePicked), string(StateRemoved), string(StateUnlocated), string(StateHeld))
+}
+
+// splitOff is the exact-shortfall split (ADR 0062): usable eaches leave first,
+// then reserved ones, which the lost unit carries.
+func (h *unitHarness) splitOff(t *rapid.T) {
+	q := anyQty(t, "q", h.m.usable())
+	var want error
+	switch {
+	case q == 0:
+		want = shared.ErrZeroQuantity
+	case h.m.gone():
+		want = h.m.goneErr()
+	case h.m.sealed || q >= h.m.qty:
+		want = ErrUnitNotSplittable
+	}
+	moved := max(0, q-h.m.usable())
+	lost, gotMoved, err := h.u.SplitOffUnlocated("lost", shared.Quantity(q))
+	if want == nil && err == nil && (gotMoved.Int() != moved || lost.Quantity().Int() != q || lost.Reserved().Int() != moved) {
+		t.Fatalf("splitOff(%d): moved=%d lost qty=%d reserved=%d, model moved %d", q, gotMoved, lost.Quantity(), lost.Reserved(), moved)
+	}
+	if want == nil && err == nil && lost.LotDate() != h.m.lotDate {
+		t.Fatalf("splitOff(%d): lost unit lot date %+v, model %+v", q, lost.LotDate(), h.m.lotDate)
+	}
+	h.expect(t, "splitOff", err, want, func() {
+		h.m.qty -= q
+		h.m.reserved -= moved
+		if h.m.reserved == 0 && h.m.state == StateReserved {
+			h.m.state = StateAvailable
+		}
+	})
 }

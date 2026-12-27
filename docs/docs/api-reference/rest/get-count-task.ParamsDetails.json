@@ -1,0 +1,1 @@
+{"parameters":[{"name":"id","in":"path","required":true,"description":"The count task's id (`ct-<uuid>`).","schema":{"type":"string"}}]}

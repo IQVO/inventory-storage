@@ -52,6 +52,9 @@ type Server struct {
 	// RequireIdempotencyKey.
 	ListCountOverages     *usecases.ListCountOverages
 	ReconcileCountOverage *usecases.ReconcileCountOverage
+	// CountTasks backs the count-task, count-policy and count-observation
+	// routes (ADR 0063).
+	CountTasks *usecases.CountTasks
 	// StowContainer, BreakCase, GetContainer and ListBinContainers back the
 	// container endpoints (ADR 0045); ReserveFullCases serves POST
 	// /reservations when the body asks for whole cases.
@@ -199,6 +202,7 @@ func NewRouter(s *Server, logger *slog.Logger, serviceName string, opts ...Route
 	r.Get("/bins/{binId}/totes", s.handleListBinTotes)
 
 	s.mountDecisionRoutes(r, post)
+	s.mountCountRoutes(r, post)
 
 	return r
 }

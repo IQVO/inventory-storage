@@ -1,0 +1,19 @@
+{
+  "specversion": "1.0",
+  "id": "0b7c4a1e-2f3d-4e5a-8b6c-7d8e9f0a1b2c",
+  "source": "/warehouse/inventory-storage",
+  "type": "com.warehouse.wms.inventory-storage.count.CountTaskRaised",
+  "subject": "WH1-STOR-AMB-A01-01-01-A",
+  "time": "2026-08-21T22:00:00Z",
+  "datacontenttype": "application/json",
+  "dataschema": "urn:warehouse:inventory-storage:events:CountTaskRaised:v1",
+  "data": {
+    "count_task_id": "ct-1",
+    "site_code": "WH1",
+    "bin": "WH1-STOR-AMB-A01-01-01-A",
+    "sku": "SKU-1",
+    "reason": "LOW_AFTER_PICK",
+    "due_at": "2026-08-22T22:00:00Z",
+    "blind": true
+  }
+}

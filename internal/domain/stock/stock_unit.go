@@ -23,6 +23,9 @@ var (
 	ErrUnitUnlocated        = errors.New("stock unit is unlocated")
 	// ErrNotSealedCase: a whole-case operation was attempted on loose stock.
 	ErrNotSealedCase = errors.New("stock unit is not a sealed case")
+	// ErrUnitNotSplittable: a split needs a loose unit holding more than the
+	// quantity taken from it.
+	ErrUnitNotSplittable = errors.New("stock unit cannot be split by that quantity")
 )
 
 // StockUnit is the aggregate root binding a SKU to a Bin with a quantity and
@@ -48,6 +51,9 @@ type StockUnit struct {
 	// a tote (ADR 0054) or the sealed case of a SEALED_CASE unit. Empty =
 	// stock in no container, which is every unit that predates totes.
 	containerLPN string
+	// lotDate is the lot and expiry date of the goods (ADR 0064); the zero
+	// value is undated, which is every unit that predates it.
+	lotDate LotDate
 	// version is optimistic-concurrency infrastructure metadata (ADR
 	// 0019): inert, unexported, carried by the aggregate but never read
 	// or reasoned about by business logic. It exists solely so the repo
@@ -346,6 +352,39 @@ func (u *StockUnit) RelocateOut(qty shared.Quantity) error {
 		u.state = StateRemoved
 	}
 	return nil
+}
+
+// SplitOffUnlocated takes qty eaches, fewer than the unit holds, out of this
+// loose unit into a new UNLOCATED unit id (ADR 0062): the part of a unit a
+// cycle count could not find. The eaches are drawn from usable stock first;
+// when qty exceeds it, the excess is reserved stock and its reservation is
+// carried to the new unit: reservedMoved tells the caller how much of the
+// reservations' allocations must follow. The new unit keeps the lot and date
+// and is in no container.
+func (u *StockUnit) SplitOffUnlocated(id string, qty shared.Quantity) (lost *StockUnit, reservedMoved shared.Quantity, err error) {
+	if qty.Int() <= 0 {
+		return nil, 0, shared.ErrZeroQuantity
+	}
+	if u.unavailable() {
+		return nil, 0, u.unavailableErr()
+	}
+	if !u.IsLoose() || !u.quantity.GreaterThan(qty) {
+		return nil, 0, ErrUnitNotSplittable
+	}
+	if usable := u.Usable(); qty.GreaterThan(usable) {
+		reservedMoved = qty - usable
+	}
+	u.quantity -= qty
+	u.reserved -= reservedMoved
+	if u.reserved.Int() == 0 && u.state == StateReserved {
+		u.state = StateAvailable
+	}
+	lost = &StockUnit{
+		id: id, sku: u.sku, binID: u.binID, quantity: qty, reserved: reservedMoved,
+		state: StateUnlocated, siteID: u.siteID, ownerRef: u.ownerRef, packState: u.packState,
+		lotDate: u.lotDate, version: 1,
+	}
+	return lost, reservedMoved, nil
 }
 
 // MarkUnlocated flags this unit as lost: the physical item exists but the
