@@ -1785,9 +1785,8 @@ paths:
         Records an intra-site relocation (ADR 0039; slotting-optimization
         ADR 0010): quantity units of sku leave fromBin and arrive in toBin,
         both bins of siteCode. Only the usable (unreserved) quantity of the
-        SKU in fromBin can move, and never the stock inside a tote or a
-        sealed case. toBin gets one new StockUnit per lot and expiry date
-        moved (ADR 0065). Both bins' occupancy, every touched
+        SKU in fromBin can move. toBin gets one new StockUnit per lot and
+        expiry date moved (ADR 0065). Both bins' occupancy, every touched
         StockUnit, the new StockUnits, the relocation record and the one
         `StockRelocated` event (transactional outbox) commit in one
         transaction; a concurrent change to either bin or a touched unit is

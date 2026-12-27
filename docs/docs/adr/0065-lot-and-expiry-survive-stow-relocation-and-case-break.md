@@ -38,12 +38,15 @@ of them lost the lot and date.
 3. **Lot and expiry are read separately, and neither refuses the work.** A bad
    date does not cost the lot, nor a bad lot the date. What stock cannot take is
    left out, warned about with the license plate and the part (never the text)
-   and counted in `inventory.container_lot_date_unusable`, once the operation
-   has committed. Refusing would leave a real case on the dock, and no command
-   corrects a container's label text.
+   and counted in `inventory.container_lot_date_unusable`, after the operation
+   succeeded. Over REST the idempotency middleware commits after that, so a
+   request whose commit then fails can be counted twice, again on its retry.
+   Refusing would leave a real case on the dock, and no command corrects a
+   container's label text.
 4. **A broken case merges only into equal stock:** the same SKU, owner, lot and
    date, in the loose bin and in no container. Two cases of one SKU with two
-   dates give two loose units.
+   dates give two loose units. A tote's unit is loose stock too, so a broken case
+   used to be added to a tote standing in the loose bin; it no longer is.
 5. **A relocation creates one unit per lot and date moved.** Units are drawn by
    ascending id, as before, and the new units stand in the order the draw first
    meets their lot and date. The ids are minted after the draw is known and
@@ -54,11 +57,6 @@ of them lost the lot and date.
    stored without one reads as the relocation's. There is no migration.
 7. **One move raises exactly one `StockRelocated`, with the total.**
    pick-face-replenishment closes a request on the one event that carries its id.
-8. **A relocation and a case break never touch stock inside a tote.** Both
-   matched a tote's unit, because it is loose stock too: a broken case was added
-   to a tote standing in the loose bin, and a relocation took eaches out of a
-   tote. A tote's stock moves with the tote
-   ([ADR 0054](./0054-tote-container-stock-per-container-container-aware-allocation.md)).
 
 ## Consequences
 
@@ -68,10 +66,6 @@ of them lost the lot and date.
   `BinStockLevelChanged` still sums all of them.
 - A dated case does not merge into loose stock that has no date, although the
   goods may be the same.
-- **A move that only a tote can cover is now refused** with `insufficient-usable`.
-  For a completed RELOCATE or REPLENISH task that means the dead-letter topic,
-  where it used to take the eaches out of the tote on paper. Moving a named
-  container from a completed task is still open (ADR 0054, "Not in this change").
 - **Release condition.** This release records dates, so it must not run beside a
   release older than migration `0047` (ADR 0064): such a pod splits a dated unit
   without its date. Roll `0047` out everywhere first. A pod that has `0047` but
@@ -87,6 +81,9 @@ of them lost the lot and date.
   record no lot and no date.
 - Nothing is selected, reserved or refused by date. A relocation may move the
   later date first.
+- A relocation still draws from totes, by unit id. With loose stock beside a tote,
+  or several totes in the bin, the bin totals are right but the wrong unit, and so
+  the wrong lot and date, may shrink.
 
 ## Alternatives considered
 

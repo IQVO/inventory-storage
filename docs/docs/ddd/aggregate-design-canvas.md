@@ -621,7 +621,7 @@ and the relocation untouched.
 | L5 | Both bins are the ones the relocation names and belong to its site | `Apply` → `relocation.ErrBinMismatch`, `relocation.ErrBinNotAtSite` | `TestApply_BinsMustBeTheOnesNamed`, `TestApply_BinsMustBelongToTheSite` |
 | L6 | A relocation moves stock exactly once | `Apply` → `relocation.ErrAlreadyApplied` | `TestApply_TwiceIsRejected` |
 | L7 | The usable quantity covers the move, the destination has room and the source occupancy covers the move — all checked before any change | `Apply` → `stock.ErrInsufficientUsable`, `location.ErrBinFull`, `location.ErrReleaseExceedsOccupancy` | `TestApply_InsufficientUsableChangesNothing`, `TestApply_DestinationFullChangesNothing`, `TestApply_SourceOccupancyBelowTheQuantityIsRejected`, `TestApply_NoUnitsIsInsufficient` |
-| L8 | Only usable units of the SKU in the source bin and in no container are drawn, in ascending unit id, so concurrent movers lock rows alike | `Apply` draw plan | `TestApply_SkipsReservedQuantityOtherSKUsOtherBinsAndDeadUnits`, `TestApply_StopsDrawingOnceTheQuantityIsCovered`, `TestRelocation_ConcurrentMoversOfTheSameStock`, `TestApply_NeverDrawsFromAContainer` |
+| L8 | Only usable units of the SKU in the source bin are drawn, in ascending unit id, so concurrent movers lock rows alike | `Apply` draw plan | `TestApply_SkipsReservedQuantityOtherSKUsOtherBinsAndDeadUnits`, `TestApply_StopsDrawingOnceTheQuantityIsCovered`, `TestRelocation_ConcurrentMoversOfTheSameStock` |
 | L9 | Stock of two lots or expiry dates never becomes one unit; the move still raises one `StockRelocated` | `Apply` | `TestApply_OneDestinationUnitPerLotAndDate`, `TestRelocation_TwoDatesBecomeTwoRowsAndOneEvent` |
 
 ### 5. Corrective Policies

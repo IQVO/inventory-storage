@@ -45,8 +45,8 @@ func unitLotDate(unit *stock.StockUnit, c *container.Container) (stock.LotDate, 
 	return containerLotDate(c)
 }
 
-// report warns about and counts the unusable parts of the container lpn, once
-// the operation committed. The text itself is not logged.
+// report warns about and counts the unusable parts of the container lpn, after
+// the operation succeeded. The text itself is not logged.
 func (u *UnusableLotDates) report(ctx context.Context, lpn string, unusable []ports.LotDatePart) {
 	if u == nil {
 		return

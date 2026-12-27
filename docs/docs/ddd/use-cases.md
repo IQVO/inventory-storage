@@ -606,8 +606,7 @@ checks: both bins in the site (`ErrBinNotAtSite`), `from_bin != to_bin`
 `source_ref` ≤ 200 characters. `Apply` draws the quantity from the **usable**
 (unreserved) quantity of the SKU's units in the source bin, ascending unit id —
 reserved stock never moves, because a reservation's allocation names its bin as
-the pick location, and stock in a tote or a sealed case moves only with it
-(`stock.ErrInsufficientUsable` otherwise) — releases the source
+the pick location (`stock.ErrInsufficientUsable` otherwise) — releases the source
 bin's occupancy, occupies the destination bin (`location.ErrBinFull` over
 capacity) and creates **one new StockUnit per lot and expiry date** at the
 destination ([ADR 0065](/docs/adr/0065)); each leg names the one it went to. A source unit
