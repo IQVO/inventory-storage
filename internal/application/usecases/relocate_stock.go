@@ -28,8 +28,9 @@ type RelocateStockCommand struct {
 
 // RelocateStock moves a quantity of one SKU from one bin to another bin of
 // the same site (ADR 0039). In ONE UnitOfWork it saves both bins, every
-// touched source StockUnit, the new destination StockUnit, the relocation
-// record and the StockRelocated outbox row. Every aggregate save is
+// touched source StockUnit, the new destination StockUnits (one per lot and
+// expiry date, ADR 0065), the relocation record and the ONE StockRelocated
+// outbox row, which carries the total. Every aggregate save is
 // version-guarded (ADR 0019): a concurrent writer on either bin or a
 // touched unit fails the save with ErrConcurrentModification and the whole
 // move rolls back.
@@ -140,18 +141,15 @@ func (uc *RelocateStock) apply(ctx context.Context, rel *relocation.Relocation, 
 	if err != nil {
 		return err
 	}
-	destID, err := uc.Stock.NextID(ctx)
-	if err != nil {
-		return err
-	}
-	out, err := rel.Apply(units, from, to, destID, uc.Clock.Now())
+	nextID := func() (string, error) { return uc.Stock.NextID(ctx) }
+	out, err := rel.Apply(units, from, to, nextID, uc.Clock.Now())
 	if err != nil {
 		return err
 	}
 	if err := uc.saveBins(ctx, from, to); err != nil {
 		return err
 	}
-	for _, unit := range unitsByID(append(out.Touched, out.Destination)) {
+	for _, unit := range unitsByID(append(out.Touched, out.Destinations...)) {
 		if err := uc.Stock.Save(ctx, unit); err != nil {
 			return err
 		}

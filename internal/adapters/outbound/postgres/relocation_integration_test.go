@@ -163,7 +163,7 @@ func assertStoredRelocation(t *testing.T, pool *pgxpool.Pool, rel *relocation.Re
 	if got.DestinationStockUnitID() != rel.DestinationStockUnitID() || !got.OccurredAt().Equal(relocationAt) {
 		t.Fatalf("stored outcome: dest %q at %v", got.DestinationStockUnitID(), got.OccurredAt())
 	}
-	if !reflect.DeepEqual(got.Legs(), []relocation.Leg{{StockUnitID: "su-rel-src", Quantity: 4}}) {
+	if !reflect.DeepEqual(got.Legs(), []relocation.Leg{{StockUnitID: "su-rel-src", Quantity: 4, DestinationStockUnitID: rel.DestinationStockUnitID()}}) {
 		t.Fatalf("stored legs = %+v", got.Legs())
 	}
 }

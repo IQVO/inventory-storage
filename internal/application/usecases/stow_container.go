@@ -19,6 +19,8 @@ import (
 // bin's capacity check is in eaches. Stowing an already stowed container into
 // another bin of the same site moves its unit; into the bin it is already in,
 // it changes nothing.
+//
+// The unit carries the lot and expiry date of the container's label (ADR 0065).
 type StowContainer struct {
 	Containers    ports.ContainerRepo
 	Stock         ports.StockRepo
@@ -38,47 +40,59 @@ type StowContainer struct {
 	// container's owner (ADR 0058); a restow moves stock already in a bin and
 	// never draws. Optional.
 	Staged *StagedDraw
+	// LotDates reports a lot or expiry of the container that its unit could not
+	// take (ADR 0065). Optional.
+	LotDates *UnusableLotDates
+}
+
+// stowResult is what one stow leaves to report once it committed.
+type stowResult struct {
+	c        *container.Container
+	overdraw int
+	unusable []ports.LotDatePart
 }
 
 // Execute stows the container with this LPN into binID.
 func (uc *StowContainer) Execute(ctx context.Context, lpn string, binID shared.BinId) (*container.Container, error) {
-	var stowed *container.Container
-	overdraw := 0
+	var out stowResult
 	err := uc.Levels.Atomically(ctx, uc.UnitOfWork, func(ctx context.Context) error {
-		c, over, err := uc.stow(ctx, lpn, binID)
-		stowed, overdraw = c, over
+		res, err := uc.stow(ctx, lpn, binID)
+		out = res
 		return err
 	})
 	if err != nil {
 		return nil, err
 	}
-	uc.Staged.count(ctx, overdraw)
-	return stowed, nil
+	uc.Staged.count(ctx, out.overdraw)
+	uc.LotDates.report(ctx, lpn, out.unusable)
+	return out.c, nil
 }
 
-func (uc *StowContainer) stow(ctx context.Context, lpn string, binID shared.BinId) (*container.Container, int, error) {
+func (uc *StowContainer) stow(ctx context.Context, lpn string, binID shared.BinId) (stowResult, error) {
 	c, err := loadContainer(ctx, uc.Containers, lpn)
 	if err != nil {
-		return nil, 0, err
+		return stowResult{}, err
 	}
 	if c.State() != container.StateSealed {
-		return nil, 0, container.ErrContainerNotSealed
+		return stowResult{}, container.ErrContainerNotSealed
 	}
 	bin, err := uc.destination(ctx, c, binID)
 	if err != nil {
-		return nil, 0, err
+		return stowResult{}, err
 	}
 	switch {
 	case c.BinID() == binID:
-		return c, 0, nil
+		return stowResult{c: c}, nil
 	case c.BinID() == "":
 		overdraw, err := uc.Staged.draw(ctx, c.SKU(), c.OwnerRef(), c.Quantity())
 		if err != nil {
-			return nil, 0, err
+			return stowResult{}, err
 		}
-		return c, overdraw, uc.firstStow(ctx, c, bin)
+		unusable, err := uc.firstStow(ctx, c, bin)
+		return stowResult{c: c, overdraw: overdraw, unusable: unusable}, err
 	}
-	return c, 0, uc.restow(ctx, c, bin)
+	unusable, err := uc.restow(ctx, c, bin)
+	return stowResult{c: c, unusable: unusable}, err
 }
 
 // destination validates the bin for a sealed case and returns it.
@@ -112,38 +126,41 @@ func (uc *StowContainer) destination(ctx context.Context, c *container.Container
 	return bin, nil
 }
 
-func (uc *StowContainer) firstStow(ctx context.Context, c *container.Container, bin *location.Bin) error {
+// firstStow creates the case's unit. It returns the label text that unit could
+// not take.
+func (uc *StowContainer) firstStow(ctx context.Context, c *container.Container, bin *location.Bin) ([]ports.LotDatePart, error) {
 	unitID, err := uc.Stock.NextID(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	site := bin.EffectiveSite()
 	unit, err := stock.NewSealedCaseUnit(unitID, c.SKU(), bin.ID(), c.Quantity(), site, c.OwnerRef())
 	if err != nil {
-		return err
+		return nil, err
 	}
+	lotDate, unusable := containerLotDate(c)
 	// ADR 0054: the SEALED_CASE unit is the case's contents.
-	unit.WithContainer(c.LPN())
+	unit.WithContainer(c.LPN()).WithLotDate(lotDate)
 	if err := bin.Occupy(c.Quantity()); err != nil {
-		return err
+		return nil, err
 	}
 	if err := c.Stow(bin.ID(), site, unitID); err != nil {
-		return err
+		return nil, err
 	}
 	if err := uc.save(ctx, c, bin, unit); err != nil {
-		return err
+		return nil, err
 	}
 	if err := uc.Levels.TrackFor(ctx, shared.BinLevelStow, bin.ID(), c.SKU(), c.OwnerRef()); err != nil {
-		return err
+		return nil, err
 	}
 	now := uc.Clock.Now()
 	if err := uc.Events.Publish(ctx, shared.NewItemStowed(now, c.SKU(), bin.ID(), c.Quantity())); err != nil {
-		return err
+		return nil, err
 	}
 	if err := uc.Events.Publish(ctx, shared.NewLocationRecorded(now, unitID, bin.ID())); err != nil {
-		return err
+		return nil, err
 	}
-	return uc.Events.Publish(ctx, shared.NewContainerStowed(now, c.LPN(), c.SKU(), c.Quantity(), c.OwnerRef(), site, bin.ID()))
+	return unusable, uc.Events.Publish(ctx, shared.NewContainerStowed(now, c.LPN(), c.SKU(), c.Quantity(), c.OwnerRef(), site, bin.ID()))
 }
 
 func (uc *StowContainer) save(ctx context.Context, c *container.Container, bin *location.Bin, unit *stock.StockUnit) error {
@@ -158,49 +175,53 @@ func (uc *StowContainer) save(ctx context.Context, c *container.Container, bin *
 
 // restow moves the unit of an already stowed container to another bin of the
 // same site. A reserved case cannot move: the reservation names its pick bin.
-func (uc *StowContainer) restow(ctx context.Context, c *container.Container, to *location.Bin) error {
+// The unit keeps its lot and date; an undated one takes the container's. It
+// returns the label text the unit could not take.
+func (uc *StowContainer) restow(ctx context.Context, c *container.Container, to *location.Bin) ([]ports.LotDatePart, error) {
 	unit, err := uc.Stock.FindByID(ctx, c.StockUnitID())
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if unit == nil {
-		return ErrStockUnitNotFound
+		return nil, ErrStockUnitNotFound
 	}
 	if unit.Reserved().Int() > 0 {
-		return container.ErrContainerReserved
+		return nil, container.ErrContainerReserved
 	}
 	from, err := uc.Locations.FindByID(ctx, c.BinID())
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if from == nil {
-		return ErrBinNotFound
+		return nil, ErrBinNotFound
 	}
 	fromID := from.ID()
 	if err := moveBinOccupancy(from, to, c.Quantity()); err != nil {
-		return err
+		return nil, err
 	}
 	if err := unit.MoveTo(to.ID(), to.EffectiveSite()); err != nil {
-		return err
+		return nil, err
 	}
+	lotDate, unusable := unitLotDate(unit, c)
+	unit.WithLotDate(lotDate)
 	if err := c.Stow(to.ID(), to.EffectiveSite(), unit.ID()); err != nil {
-		return err
+		return nil, err
 	}
 	if err := saveBinsOrdered(ctx, uc.Locations, from, to); err != nil {
-		return err
+		return nil, err
 	}
 	if err := uc.Stock.Save(ctx, unit); err != nil {
-		return err
+		return nil, err
 	}
 	if err := uc.Containers.Save(ctx, c); err != nil {
-		return err
+		return nil, err
 	}
 	for _, id := range []shared.BinId{fromID, to.ID()} {
 		if err := uc.Levels.TrackFor(ctx, shared.BinLevelRelocate, id, c.SKU(), c.OwnerRef()); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	return uc.Events.Publish(ctx, shared.NewContainerStowed(uc.Clock.Now(), c.LPN(), c.SKU(), c.Quantity(), c.OwnerRef(), to.EffectiveSite(), to.ID()))
+	return unusable, uc.Events.Publish(ctx, shared.NewContainerStowed(uc.Clock.Now(), c.LPN(), c.SKU(), c.Quantity(), c.OwnerRef(), to.EffectiveSite(), to.ID()))
 }
 
 // loadContainer reads a container or returns ErrContainerNotFound.

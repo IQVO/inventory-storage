@@ -509,6 +509,7 @@ transitions (they return errors and leave state unchanged).
 | C8 | A sealed case stows only in a `CASE` or `PALLET` bin — a bin with no recorded handling unit fails closed; loose eaches go to `EACH` or unrecorded bins | `StowContainer` via `ports.BinHandlingUnitLookup` → `container.ErrBinHandlingUnitMismatch` | `TestHandlingUnitAcceptance`, `TestStowContainerRejections` |
 | C9 | A reserved case is never re-stowed or broken: the reservation names the case, not its eaches | `StowContainer` / `BreakCase` → `container.ErrContainerReserved` | `TestReservedContainerCannotBeRestowed` |
 | C10 | No lost update | `postgres.ContainerRepo.Save` version guard → `usecases.ErrConcurrentModification` | `container_integration_test.go` |
+| C11 | The case's lot and expiry date reach its unit and its loose eaches; label text that is neither never refuses the work ([ADR 0065](/docs/adr/0065)) | `StowContainer` / `BreakCase` | `TestFirstStowGivesTheUnitTheLotAndDateOfItsContainer`, `TestBrokenCasesMergeOnlyWithTheSameLotAndDate` |
 
 ### 5. Corrective Policies
 
@@ -590,8 +591,8 @@ ledger never goes negative, and the record answers
 | `fromBin`, `toBin` | Source and destination; always different |
 | `reason` | `SLOTTING` / `CONSOLIDATION` / `MANUAL` (operator-requested), `REPLENISHMENT` (system-set only, ADR 0041) |
 | `sourceRef` | Caller's correlation reference, ≤ 200 characters (`request_ref` of a REPLENISH task) |
-| `legs` | Once applied: which source `StockUnit`s contributed how much |
-| `destinationStockUnitID` | Once applied: the new destination `StockUnit` |
+| `legs` | Once applied: which source `StockUnit`s contributed how much, and which new unit it went to |
+| `destinationStockUnitID` | Once applied: the first new destination `StockUnit`; there is one per lot and expiry date ([ADR 0065](/docs/adr/0065)) |
 | `occurredAt` | Once applied: when the move happened |
 
 ### 3. State Transitions
@@ -621,6 +622,7 @@ and the relocation untouched.
 | L6 | A relocation moves stock exactly once | `Apply` → `relocation.ErrAlreadyApplied` | `TestApply_TwiceIsRejected` |
 | L7 | The usable quantity covers the move, the destination has room and the source occupancy covers the move — all checked before any change | `Apply` → `stock.ErrInsufficientUsable`, `location.ErrBinFull`, `location.ErrReleaseExceedsOccupancy` | `TestApply_InsufficientUsableChangesNothing`, `TestApply_DestinationFullChangesNothing`, `TestApply_SourceOccupancyBelowTheQuantityIsRejected`, `TestApply_NoUnitsIsInsufficient` |
 | L8 | Only usable units of the SKU in the source bin are drawn, in ascending unit id, so concurrent movers lock rows alike | `Apply` draw plan | `TestApply_SkipsReservedQuantityOtherSKUsOtherBinsAndDeadUnits`, `TestApply_StopsDrawingOnceTheQuantityIsCovered`, `TestRelocation_ConcurrentMoversOfTheSameStock` |
+| L9 | Stock of two lots or expiry dates never becomes one unit; the move still raises one `StockRelocated` | `Apply` | `TestApply_OneDestinationUnitPerLotAndDate`, `TestRelocation_TwoDatesBecomeTwoRowsAndOneEvent` |
 
 ### 5. Corrective Policies
 

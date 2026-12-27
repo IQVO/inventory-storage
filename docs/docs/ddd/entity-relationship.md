@@ -113,8 +113,8 @@ erDiagram
         INTEGER quantity "CHECK quantity > 0"
         TEXT reason
         TEXT source_ref "default empty, indexed when set"
-        JSONB legs "source contributions [{stock_unit_id, quantity}]"
-        TEXT destination_stock_unit_id "no FK"
+        JSONB legs "source contributions, each with its new unit"
+        TEXT destination_stock_unit_id "the first new unit, no FK"
         TIMESTAMPTZ occurred_at
         TIMESTAMPTZ created_at
     }

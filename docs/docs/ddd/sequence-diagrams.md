@@ -703,7 +703,8 @@ consumer `task-completed-relocate`, in the same transaction as the move.
 The bins are loaded **before** anything else is validated, so an unknown bin is
 always `404 bin-not-found`. Only usable (unreserved) stock moves: a reservation's
 allocation names its bin as the pick location. The move creates one new
-StockUnit at the destination; a source unit that reaches zero becomes
+StockUnit per lot and expiry date at the destination and raises one
+`StockRelocated` ([ADR 0065](/docs/adr/0065)); a source unit that reaches zero becomes
 `REMOVED`. The additive TaskCompleted fields (`sku`, `from_bin`, `to_bin`,
 `quantity`, `relocation_ref`) are fulfillment-execution's; until it sends them, a
 RELOCATE completion is dead-lettered as malformed. Source:

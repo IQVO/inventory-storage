@@ -10,6 +10,7 @@ import (
 
 	kafkaadapter "github.com/claudioed/inventory-storage/internal/adapters/outbound/kafka"
 	"github.com/claudioed/inventory-storage/internal/adapters/outbound/postgres"
+	"github.com/claudioed/inventory-storage/internal/adapters/outbound/telemetry"
 	"github.com/claudioed/inventory-storage/internal/application/ports"
 	"github.com/claudioed/inventory-storage/internal/application/usecases"
 )
@@ -85,6 +86,9 @@ type adapterSet struct {
 	// what is still staged. stagedMetrics counts stow overdraws; set by run().
 	staged        ports.StagedStockRepo
 	stagedMetrics ports.StagedStockMetrics
+	// unusableLotDates reports container label text stock could not take
+	// (ADR 0065); set by run().
+	unusableLotDates *usecases.UnusableLotDates
 	// demandGuard serialises the commits of one demand's reservations
 	// (ADR 0059).
 	demandGuard ports.DemandGuard
@@ -99,6 +103,16 @@ func (a adapterSet) receiveStock(clock ports.Clock) *usecases.ReceiveStock {
 // stagedDraw is the ledger draw of the stows that place received goods.
 func (a adapterSet) stagedDraw() *usecases.StagedDraw {
 	return &usecases.StagedDraw{Repo: a.staged, Metrics: a.stagedMetrics}
+}
+
+// newUnusableLotDates reports, to the log and a counter, container label text
+// that stock could not take (ADR 0065).
+func newUnusableLotDates(logger *slog.Logger) (*usecases.UnusableLotDates, error) {
+	metrics, err := telemetry.NewLotDateMetrics()
+	if err != nil {
+		return nil, err
+	}
+	return &usecases.UnusableLotDates{Logger: logger, Metrics: metrics}, nil
 }
 
 // holdInboundReceiptLine builds the receiving-hold use case over the ledger:

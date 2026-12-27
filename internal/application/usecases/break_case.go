@@ -20,6 +20,9 @@ import (
 // eaches produced equal the container's quantity. The container goes SEALED ->
 // OPEN -> EMPTY in that transaction (OPEN is transient in v1). Breaking a case
 // that is reserved is rejected: the reservation names the case, not its eaches.
+//
+// The loose eaches keep the case's lot and expiry date (ADR 0065), so two cases
+// of one SKU with two dates give two loose units.
 type BreakCase struct {
 	Containers    ports.ContainerRepo
 	Stock         ports.StockRepo
@@ -35,19 +38,24 @@ type BreakCase struct {
 	// LocationTypes keeps loose stock out of an AutomatedStorage bin (ADR
 	// 0054). Optional: nil applies no such rule.
 	LocationTypes ports.BinLocationTypeLookup
+	// LotDates reports a lot or expiry of the container that the loose eaches
+	// could not take (ADR 0065). Optional.
+	LotDates *UnusableLotDates
 }
 
 // Execute breaks the container with this LPN into looseBin.
 func (uc *BreakCase) Execute(ctx context.Context, lpn string, looseBinID shared.BinId) (*container.Container, error) {
 	var broken *container.Container
+	var unusable []ports.LotDatePart
 	err := uc.Levels.Atomically(ctx, uc.UnitOfWork, func(ctx context.Context) error {
-		c, err := uc.brk(ctx, lpn, looseBinID)
-		broken = c
+		c, parts, err := uc.brk(ctx, lpn, looseBinID)
+		broken, unusable = c, parts
 		return err
 	})
 	if err != nil {
 		return nil, err
 	}
+	uc.LotDates.report(ctx, lpn, unusable)
 	return broken, nil
 }
 
@@ -57,39 +65,43 @@ type breakPlan struct {
 	unit  *stock.StockUnit
 	from  *location.Bin
 	loose *location.Bin
+	// lotDate is what the loose eaches carry; unusable names the container's
+	// label text it had to leave out.
+	lotDate  stock.LotDate
+	unusable []ports.LotDatePart
 }
 
-func (uc *BreakCase) brk(ctx context.Context, lpn string, looseBinID shared.BinId) (*container.Container, error) {
+func (uc *BreakCase) brk(ctx context.Context, lpn string, looseBinID shared.BinId) (*container.Container, []ports.LotDatePart, error) {
 	plan, err := uc.plan(ctx, lpn, looseBinID)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	c, qty := plan.c, plan.c.Quantity()
 	fromBin := c.BinID()
 
 	if err := plan.unit.RelocateOut(qty); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := plan.from.Release(qty); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := plan.loose.Occupy(qty); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	produced, looseUnit, err := uc.addLoose(ctx, plan)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := c.Break(produced); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := c.Decant(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := uc.persist(ctx, plan, looseUnit); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return c, uc.announce(ctx, c, fromBin, plan.loose.ID())
+	return c, plan.unusable, uc.announce(ctx, c, fromBin, plan.loose.ID())
 }
 
 // plan loads and checks everything a break needs, changing nothing.
@@ -129,7 +141,8 @@ func (uc *BreakCase) plan(ctx context.Context, lpn string, looseBinID shared.Bin
 	if err := uc.checkLooseBin(ctx, c, loose); err != nil {
 		return nil, err
 	}
-	return &breakPlan{c: c, unit: unit, from: from, loose: loose}, nil
+	lotDate, unusable := unitLotDate(unit, c)
+	return &breakPlan{c: c, unit: unit, from: from, loose: loose, lotDate: lotDate, unusable: unusable}, nil
 }
 
 // bins loads the bin the case sits in and the bin for the loose eaches; when
@@ -175,12 +188,12 @@ func (uc *BreakCase) checkLooseBin(ctx context.Context, c *container.Container, 
 	return uc.Placement.checkSegregation(ctx, c.SKU(), loose.ID())
 }
 
-// addLoose puts the case's eaches on the LOOSE unit of (sku, owner) in the
-// loose bin, creating it when there is none. It returns the eaches produced,
+// addLoose puts the case's eaches on the LOOSE unit of (sku, owner, lot, date)
+// in the loose bin, creating it when there is none. It returns the eaches produced,
 // measured as the growth of that unit, and the unit (not yet saved).
 func (uc *BreakCase) addLoose(ctx context.Context, plan *breakPlan) (shared.Quantity, *stock.StockUnit, error) {
 	c := plan.c
-	existing, err := uc.looseUnit(ctx, plan.loose.ID(), c)
+	existing, err := uc.looseUnit(ctx, plan)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -193,7 +206,7 @@ func (uc *BreakCase) addLoose(ctx context.Context, plan *breakPlan) (shared.Quan
 		if err != nil {
 			return 0, nil, err
 		}
-		return unit.Quantity(), unit, nil
+		return unit.Quantity(), unit.WithLotDate(plan.lotDate), nil
 	}
 	before := existing.Quantity()
 	if err := existing.AddQuantity(c.Quantity()); err != nil {
@@ -203,15 +216,18 @@ func (uc *BreakCase) addLoose(ctx context.Context, plan *breakPlan) (shared.Quan
 	return produced, existing, err
 }
 
-// looseUnit finds the present LOOSE unit of the container's (sku, owner) in bin.
-func (uc *BreakCase) looseUnit(ctx context.Context, bin shared.BinId, c *container.Container) (*stock.StockUnit, error) {
-	units, err := uc.Stock.FindByBin(ctx, bin)
+// looseUnit finds the present LOOSE unit of the case's (sku, owner, lot, date)
+// that stands in the loose bin itself: a unit in a tote is loose stock too, but the broken
+// case's eaches are not in that tote.
+func (uc *BreakCase) looseUnit(ctx context.Context, plan *breakPlan) (*stock.StockUnit, error) {
+	units, err := uc.Stock.FindByBin(ctx, plan.loose.ID())
 	if err != nil {
 		return nil, err
 	}
 	for _, u := range units {
 		present := u.State() != stock.StateUnlocated && u.State() != stock.StateRemoved && u.State() != stock.StateHeld
-		if present && u.SKU() == c.SKU() && u.ReservableBy(c.OwnerRef()) {
+		same := u.SKU() == plan.c.SKU() && u.ReservableBy(plan.c.OwnerRef()) && u.LotDate().Equal(plan.lotDate)
+		if present && same && !u.InContainer() {
 			return u, nil
 		}
 	}
