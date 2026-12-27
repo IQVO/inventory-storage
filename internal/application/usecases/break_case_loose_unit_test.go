@@ -17,6 +17,8 @@ func TestBreakCaseDoesNotFillATote(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The case's own lot and date: only the tote keeps the two apart.
+	tote.WithLotDate(lotDate(t, "L1", "2027-03-01"))
 	if err := w.Stock.Save(ctx, tote); err != nil {
 		t.Fatal(err)
 	}
