@@ -606,13 +606,15 @@ checks: both bins in the site (`ErrBinNotAtSite`), `from_bin != to_bin`
 `source_ref` ≤ 200 characters. `Apply` draws the quantity from the **usable**
 (unreserved) quantity of the SKU's units in the source bin, ascending unit id —
 reserved stock never moves, because a reservation's allocation names its bin as
-the pick location (`stock.ErrInsufficientUsable` otherwise) — releases the source
+the pick location, and stock in a tote or a sealed case moves only with it
+(`stock.ErrInsufficientUsable` otherwise) — releases the source
 bin's occupancy, occupies the destination bin (`location.ErrBinFull` over
-capacity) and creates **one new StockUnit** at the destination. A source unit
+capacity) and creates **one new StockUnit per lot and expiry date** at the
+destination ([ADR 0065](/docs/adr/0065)); each leg names the one it went to. A source unit
 that reaches zero becomes `REMOVED`.
 
 **Atomic and concurrent-safe:** both bins, every touched source unit, the new
-destination unit, the `relocations` row and the `StockRelocated` outbox row are
+destination units, the `relocations` row and the one `StockRelocated` outbox row are
 saved in ONE unit of work; every save is version-guarded (ADR 0019), so a
 concurrent writer on either bin or a touched unit fails the whole move with
 `ErrConcurrentModification` (409) and nothing moved.
@@ -656,7 +658,7 @@ completion per task, and the ref is stored on the relocation for audit.
 
 Reads one applied relocation (`RelocationRepo.FindByID`): site, SKU, bins,
 quantity, reason, source ref, the source legs drawn and the destination
-StockUnit. Unknown id → `ErrRelocationNotFound` (`404 relocation-not-found`, or
+StockUnits. Unknown id → `ErrRelocationNotFound` (`404 relocation-not-found`, or
 the MCP tool error). Backs `GET /relocations/{id}` and the read-only MCP tool
 `get_relocation`.
 
