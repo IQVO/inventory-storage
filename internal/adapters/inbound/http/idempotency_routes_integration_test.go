@@ -216,6 +216,7 @@ func TestIdempotency_EveryPostRouteRequiresAValidKey(t *testing.T) {
 		"/stock-receipts", "/stowages", "/reservations", "/reservations/x/pick-confirmations", "/bins/x/cycle-counts",
 		"/transfers/x/receipt", "/transfers/x/stowages", "/relocations", "/containers/x/stowages", "/containers/x/case-breaks",
 		"/held-stock/x/dispositions", "/totes/x/fills", "/totes/x/stowages", "/count-overages/x/decisions",
+		"/count-tasks", "/count-observations",
 	}
 	if len(posts) != len(want) {
 		t.Fatalf("POST routes = %v, want exactly %v", posts, want)

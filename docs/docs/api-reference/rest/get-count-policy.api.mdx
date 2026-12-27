@@ -1,0 +1,70 @@
+---
+id: get-count-policy
+title: "Read the count policy of a site"
+description: "The stored policy (ADR 0063). A site without one raises no task automatically."
+sidebar_label: "Read the count policy of a site"
+hide_title: true
+hide_table_of_contents: true
+api: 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
+sidebar_class_name: "get api-method"
+info_path: docs/api-reference/rest/inventory-storage-api
+custom_edit_url: null
+hide_send_button: true
+---
+
+import MethodEndpoint from "@theme/ApiExplorer/MethodEndpoint";
+import ParamsDetails from "@theme/ParamsDetails";
+import RequestSchema from "@theme/RequestSchema";
+import StatusCodes from "@theme/StatusCodes";
+import OperationTabs from "@theme/OperationTabs";
+import TabItem from "@theme/TabItem";
+import Heading from "@theme/Heading";
+import Translate from "@docusaurus/Translate";
+
+<Heading
+  as={"h1"}
+  className={"openapi__heading"}
+  children={"Read the count policy of a site"}
+>
+</Heading>
+
+<MethodEndpoint
+  method={"get"}
+  path={"/count-policies/{siteId}"}
+  context={"endpoint"}
+>
+  
+</MethodEndpoint>
+
+
+
+The stored policy (ADR 0063). A site without one raises no task automatically.
+
+<Heading
+  id={"request"}
+  as={"h2"}
+  className={"openapi-tabs__heading"}
+>
+  <Translate id="theme.openapi.request.title">Request</Translate>
+</Heading>
+
+<ParamsDetails
+  {...require("./get-count-policy.ParamsDetails.json")}
+>
+  
+</ParamsDetails>
+
+<RequestSchema
+  {...require("./get-count-policy.RequestSchema.json")}
+>
+  
+</RequestSchema>
+
+<StatusCodes
+  {...require("./get-count-policy.StatusCodes.json")}
+>
+  
+</StatusCodes>
+
+
+      

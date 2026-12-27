@@ -214,6 +214,10 @@ helm upgrade --install inventory-storage charts/inventory-storage \
 | GET    | `/count-overages` | ListCountOverages — keyset-paged `{items,nextCursor}`, filters `state`, `binId` (ADR-0057) |
 | GET    | `/count-overages/{id}` | Read one count overage (OPEN or decided) |
 | POST   | `/count-overages/{id}/decisions` | ReconcileCountOverage — APPROVE books a loose stock unit, REJECT books nothing; 409 `count-overage-closed` when decided; requires `Idempotency-Key` (ADR-0057) |
+| PUT/GET | `/count-policies/{siteId}` | Per-site count policy; every automatic trigger is off by default (ADR 0063) |
+| GET    | `/count-tasks`, `/count-tasks/{id}` | Bins to count, filters `siteId`, `binId`, `state` |
+| POST   | `/count-tasks` | Ask for a count of one bin (one OPEN task per bin); requires `Idempotency-Key` |
+| POST   | `/count-observations` | Report observed bin quantities; lists differences only, never adjusts; requires `Idempotency-Key` |
 | GET    | `/bins/{binId}/containers` | ListBinContainers — keyset-paged `{items,nextCursor}` in LPN order (`limit`, `cursor`) |
 | PUT    | `/totes/{lpn}` | RegisterTote — register a tote by its label (ADR-0054): 201 created / 200 already registered / 409 `license-plate-taken` |
 | GET    | `/totes/{lpn}` | GetTote — read a tote and its contents |
@@ -570,6 +574,7 @@ tables, with no call to a sibling at reservation time.
 | --- | --- | --- |
 | `SLOT_PLAN_CONSUMER_GROUP` | `inventory-storage-slot-plan` | Stable consumer group id. The consumer always runs; the default lets a deployment that predates it boot unchanged. |
 | `COUNT_SHORTFALL_MODE` | `unit` | Cycle count shortfall rule (ADR 0062): `unit` marks every touched unit wholly `UNLOCATED`; `exact` only the missing quantity. Anything else is a boot error. Chart value `config.countShortfallMode`. |
+| `COUNT_CADENCE_SWEEP_INTERVAL` | `0` (off) | How often the count cadence of the site policies is swept (ADR 0063). Chart value `config.countCadenceSweepInterval`. |
 
 ### Consumed: fulfillment-execution's TaskCompleted → confirm exactly the picked line (ADR-0036; counting fallback ADR-0035)
 

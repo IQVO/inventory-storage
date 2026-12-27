@@ -809,6 +809,43 @@ interactions:
       purpose: "Announce the final absolute on-hand and reserved level of a (bin, SKU) after an approved overage was booked (reason COUNT)."
       criticality: best-effort
       onFailure: outbox-retry
+  # --- CountTasks (ADR 0063)
+  - id: raise-count-task-publish-count-task-raised
+    technology: event.publish
+    operation:
+      asset: inventory-storage/asyncapi
+      id: consumeInventoryStorageEvents
+      effect: write
+      event: { channel: warehouse.inventory.events, type: com.warehouse.wms.inventory-storage.count.CountTaskRaised }
+    business:
+      capability: inventory.cycle-count
+      process: count-programme
+      useCase: CountTasks
+      triggers:
+        - { kind: api, via: rest, ref: raiseCountTask, actor: human:inventory-controller }
+        - { kind: api, via: rest, ref: recordCountObservations, actor: human:inventory-controller }
+        - { kind: api, via: rest, ref: runCycleCount, actor: human:inventory-controller }
+        - { kind: api, via: rest, ref: confirmPick, actor: human:inventory-operator }
+        - { kind: event, ref: com.warehouse.wes.fulfillment-execution.task.TaskCompleted, actor: system }
+      purpose: "Announce that a bin is to be counted, raised by hand or by a site policy trigger (also the cadence sweep; no consumer yet)."
+      criticality: best-effort
+      onFailure: outbox-retry
+  - id: run-cycle-count-publish-count-task-completed
+    technology: event.publish
+    operation:
+      asset: inventory-storage/asyncapi
+      id: consumeInventoryStorageEvents
+      effect: write
+      event: { channel: warehouse.inventory.events, type: com.warehouse.wms.inventory-storage.count.CountTaskCompleted }
+    business:
+      capability: inventory.cycle-count
+      process: count-programme
+      useCase: RunCycleCount
+      triggers:
+        - { kind: api, via: rest, ref: runCycleCount, actor: human:inventory-controller }
+      purpose: "Announce that the cycle count of a bin completed its open count task (no consumer yet)."
+      criticality: best-effort
+      onFailure: outbox-retry
   # --- ReceiveStock
   - id: receive-stock-publish-stock-received-analytics
     technology: event.publish

@@ -97,6 +97,7 @@ type, never an edit.
 The count-overage decisions `bin.CountOverageReconciled` and
 `bin.CountOverageRejected` (ADR 0057, key = subject = bin id) are integration-only
 and have no consumer yet (`x-no-consumer-reason` in the spec).
+So are `count.CountTaskRaised` and `count.CountTaskCompleted` (ADR 0063).
 The Kafka adapter's `switch` has a `default: return nil` branch that
 silently drops every other domain event — deliberate, not an oversight.
 `apis/asyncapi.yaml` documents the full 13-message catalog (all four

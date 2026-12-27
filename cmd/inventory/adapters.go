@@ -74,6 +74,11 @@ type adapterSet struct {
 	// overages backs the CountOverage aggregate (ADR 0057): the surplus a
 	// cycle count found, awaiting a human decision.
 	overages ports.CountOverageRepo
+	// countTasks and countPolicies back the count programme (ADR 0063);
+	// exactShortfall is COUNT_SHORTFALL_MODE=exact, which its triggers need.
+	countTasks     ports.CountTaskRepo
+	countPolicies  ports.CountPolicyRepo
+	exactShortfall bool
 
 	// staged is the staged stock ledger (ADR 0058): every receipt adds to it,
 	// every stow of received goods draws from it and a receiving hold moves
@@ -137,7 +142,7 @@ func (a adapterSet) levelEmitter(clock ports.Clock) *usecases.BinLevelEmitter {
 	if a.binLevels == nil {
 		return nil
 	}
-	return &usecases.BinLevelEmitter{Ledger: a.binLevels, Locations: a.locations, Events: a.publisher, Clock: clock}
+	return &usecases.BinLevelEmitter{Ledger: a.binLevels, Locations: a.locations, Events: a.publisher, Clock: clock, Counts: a.countProgramme(clock)}
 }
 
 // buildAdapters wires the Postgres adapters and the Kafka publishing path:
@@ -189,6 +194,8 @@ func postgresRepos(pool *pgxpool.Pool) adapterSet {
 		packaging:           postgres.NewPackagingViewRepo(pool),
 		held:                postgres.NewHeldStockRepo(pool),
 		overages:            postgres.NewCountOverageRepo(pool),
+		countTasks:          postgres.NewCountTaskRepo(pool),
+		countPolicies:       postgres.NewCountPolicyRepo(pool),
 		staged:              postgres.NewStagedStockRepo(pool),
 		demandGuard:         postgres.NewDemandGuard(),
 		// UnitOfWork brackets every use case's Save(s) + Publish(es) in
@@ -284,5 +291,17 @@ func closeKafkaWriters(writer *kafkago.Writer, analyticsPub *kafkaadapter.Analyt
 	}
 	if err := analyticsPub.Close(); err != nil {
 		logger.Error("error closing kafka analytics writer", "error", err)
+	}
+}
+
+// countProgramme is the count programme over this adapter set (ADR 0063), nil
+// when the set has no count repositories.
+func (a adapterSet) countProgramme(clock ports.Clock) *usecases.CountTasks {
+	if a.countTasks == nil {
+		return nil
+	}
+	return &usecases.CountTasks{
+		Tasks: a.countTasks, Policies: a.countPolicies, Locations: a.locations, Stock: a.stock,
+		Events: a.publisher, Clock: clock, UnitOfWork: a.uow, ExactShortfall: a.exactShortfall,
 	}
 }

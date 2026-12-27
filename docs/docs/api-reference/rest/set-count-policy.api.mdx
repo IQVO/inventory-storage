@@ -1,0 +1,70 @@
+---
+id: set-count-policy
+title: "Set the count policy of a site"
+description: "Stores the site's count policy (ADR 0063), replacing the previous one. Every automatic trigger is off unless this body turns it on, and turning one on is refused while COUNT_SHORTFALL_MODE is `unit`."
+sidebar_label: "Set the count policy of a site"
+hide_title: true
+hide_table_of_contents: true
+api: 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
+sidebar_class_name: "put api-method"
+info_path: docs/api-reference/rest/inventory-storage-api
+custom_edit_url: null
+hide_send_button: true
+---
+
+import MethodEndpoint from "@theme/ApiExplorer/MethodEndpoint";
+import ParamsDetails from "@theme/ParamsDetails";
+import RequestSchema from "@theme/RequestSchema";
+import StatusCodes from "@theme/StatusCodes";
+import OperationTabs from "@theme/OperationTabs";
+import TabItem from "@theme/TabItem";
+import Heading from "@theme/Heading";
+import Translate from "@docusaurus/Translate";
+
+<Heading
+  as={"h1"}
+  className={"openapi__heading"}
+  children={"Set the count policy of a site"}
+>
+</Heading>
+
+<MethodEndpoint
+  method={"put"}
+  path={"/count-policies/{siteId}"}
+  context={"endpoint"}
+>
+  
+</MethodEndpoint>
+
+
+
+Stores the site's count policy (ADR 0063), replacing the previous one. Every automatic trigger is off unless this body turns it on, and turning one on is refused while COUNT_SHORTFALL_MODE is `unit`.
+
+<Heading
+  id={"request"}
+  as={"h2"}
+  className={"openapi-tabs__heading"}
+>
+  <Translate id="theme.openapi.request.title">Request</Translate>
+</Heading>
+
+<ParamsDetails
+  {...require("./set-count-policy.ParamsDetails.json")}
+>
+  
+</ParamsDetails>
+
+<RequestSchema
+  {...require("./set-count-policy.RequestSchema.json")}
+>
+  
+</RequestSchema>
+
+<StatusCodes
+  {...require("./set-count-policy.StatusCodes.json")}
+>
+  
+</StatusCodes>
+
+
+      

@@ -1,0 +1,156 @@
+package main_test
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"slices"
+
+	"github.com/cucumber/godog"
+
+	inboundhttp "github.com/claudioed/inventory-storage/internal/adapters/inbound/http"
+	"github.com/claudioed/inventory-storage/internal/adapters/outbound/memory"
+	"github.com/claudioed/inventory-storage/internal/application/usecases"
+	"github.com/claudioed/inventory-storage/internal/domain/shared"
+)
+
+// Steps of features/count_programme.feature (ADR 0063): the real REST routes
+// over in-memory count repositories, with the level emitter wired into the pick
+// so LOW_AFTER_PICK fires as it does in cmd/inventory.
+type countWorld struct {
+	uc    *usecases.CountTasks
+	exact func()
+}
+
+func (w *world) wireCounts(s *inboundhttp.Server) {
+	uc := &usecases.CountTasks{
+		Tasks: memory.NewCountTaskRepo(w.locations), Policies: memory.NewCountPolicyRepo(),
+		Locations: w.locations, Stock: w.stock, Events: w.publisher, Clock: w.clock,
+	}
+	s.CountTasks = uc
+	s.RunCycleCount.Tasks = uc
+	s.ConfirmPick.Levels = &usecases.BinLevelEmitter{
+		Ledger: memory.NewBinLevelLedger(w.stock), Locations: w.locations, Events: w.publisher, Clock: w.clock, Counts: uc,
+	}
+	w.counts = countWorld{uc: uc, exact: func() {
+		uc.ExactShortfall, s.RunCycleCount.ExactShortfall = true, true
+	}}
+}
+
+type countTaskBody struct {
+	ID      string `json:"id"`
+	BinID   string `json:"binId"`
+	Reason  string `json:"reason"`
+	State   string `json:"state"`
+	Outcome string `json:"outcome"`
+	Blind   bool   `json:"blind"`
+}
+
+func (w *world) countTasksOf(ctx context.Context, bin, state string) ([]countTaskBody, error) {
+	var page struct {
+		Items []countTaskBody `json:"items"`
+	}
+	err := w.getJSON(ctx, "/count-tasks?binId="+bin+"&state="+state, &page)
+	return page.Items, err
+}
+
+func (w *world) iSetTheCountPolicy(ctx context.Context, site string, doc *godog.DocString) error {
+	var body map[string]any
+	if err := json.Unmarshal([]byte(doc.Content), &body); err != nil {
+		return err
+	}
+	return w.record(ctx, http.MethodPut, "/count-policies/"+site, body)
+}
+
+func (w *world) iAskForACount(ctx context.Context, bin string) error {
+	return w.record(ctx, http.MethodPost, "/count-tasks", map[string]any{"binId": bin})
+}
+
+func (w *world) iObserve(ctx context.Context, qty int, bin string) error {
+	return w.record(ctx, http.MethodPost, "/count-observations",
+		map[string]any{"observations": []map[string]any{{"binId": bin, "observedQuantity": qty}}})
+}
+
+func (w *world) theObservationReports(n int) error {
+	var out struct {
+		Exceptions []struct {
+			BinID string `json:"binId"`
+		} `json:"exceptions"`
+	}
+	if err := w.decode(&out); err != nil {
+		return err
+	}
+	if len(out.Exceptions) != n {
+		return fmt.Errorf("expected %d exception(s), got %+v", n, out.Exceptions)
+	}
+	return nil
+}
+
+func (w *world) binHasCountTasks(ctx context.Context, bin string, n int, state, reason string) error {
+	tasks, err := w.countTasksOf(ctx, bin, state)
+	if err != nil {
+		return err
+	}
+	matching := slices.DeleteFunc(tasks, func(t countTaskBody) bool { return reason != "" && t.Reason != reason })
+	if len(matching) != n {
+		return fmt.Errorf("expected %d %s %s task(s) in %q, got %+v", n, state, reason, bin, matching)
+	}
+	return nil
+}
+
+func (w *world) theCompletedTaskOutcome(ctx context.Context, bin, outcome string) error {
+	tasks, err := w.countTasksOf(ctx, bin, "COMPLETED")
+	if err != nil {
+		return err
+	}
+	if len(tasks) != 1 || tasks[0].Outcome != outcome {
+		return fmt.Errorf("expected one completed task with outcome %s, got %+v", outcome, tasks)
+	}
+	return nil
+}
+
+func (w *world) countEventsPublished(n int, name string) error {
+	got := 0
+	for _, e := range w.publisher.Events() {
+		if e.EventName() == name {
+			got++
+		}
+	}
+	if got != n {
+		return fmt.Errorf("expected %d %s event(s), got %d", n, name, got)
+	}
+	return nil
+}
+
+func (w *world) theCadenceSweepRuns(ctx context.Context) error {
+	_, err := w.counts.uc.SweepCadence(ctx)
+	return err
+}
+
+func (w *world) binIsAtSite(ctx context.Context, bin, site string) error {
+	b, err := w.locations.FindByID(ctx, shared.BinId(bin))
+	if err != nil || b == nil {
+		return fmt.Errorf("bin %q was not found (lookup error: %w)", bin, err)
+	}
+	if b.EffectiveSite().String() != site {
+		return fmt.Errorf("bin %q is at site %q", bin, b.EffectiveSite())
+	}
+	return nil
+}
+
+func (w *world) registerCountSteps(sc *godog.ScenarioContext) {
+	sc.Step(`^the count programme may run automatic triggers$`, func() { w.counts.exact() })
+	sc.Step(`^I set the count policy of site "([^"]*)" to:$`, w.iSetTheCountPolicy)
+	sc.Step(`^I ask for a count of Bin "([^"]*)"$`, w.iAskForACount)
+	sc.Step(`^(\d+) eaches are observed in Bin "([^"]*)"$`, w.iObserve)
+	sc.Step(`^the observation reports (\d+) exceptions?$`, w.theObservationReports)
+	sc.Step(`^Bin "([^"]*)" has (\d+) (OPEN|COMPLETED) count tasks?$`, func(ctx context.Context, bin string, n int, state string) error {
+		return w.binHasCountTasks(ctx, bin, n, state, "")
+	})
+	sc.Step(`^Bin "([^"]*)" has (\d+) (OPEN|COMPLETED) count tasks? for "([^"]*)"$`, w.binHasCountTasks)
+	sc.Step(`^the count task of Bin "([^"]*)" completed with outcome "([^"]*)"$`, w.theCompletedTaskOutcome)
+	sc.Step(`^(\d+) "([^"]*)" events? (?:was|were) published$`, w.countEventsPublished)
+	sc.Step(`^the count cadence sweep runs$`, w.theCadenceSweepRuns)
+	sc.Step(`^Bin "([^"]*)" is at site "([^"]*)"$`, w.binIsAtSite)
+}
