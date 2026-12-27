@@ -224,6 +224,8 @@ channels:
           - $ref: "#/components/messages/StockDispositioned"
           - $ref: "#/components/messages/CountOverageReconciled"
           - $ref: "#/components/messages/CountOverageRejected"
+          - $ref: "#/components/messages/CountTaskRaised"
+          - $ref: "#/components/messages/CountTaskCompleted"
           - $ref: "#/components/messages/StagedHoldShortfall"
 
   warehouse.inventory.analytics:
@@ -1290,6 +1292,67 @@ components:
               sku: SKU-1
               quantity: 5
               decision: REJECT
+    CountTaskRaised:
+      x-no-consumer-reason: "pending: count programme (ADR 0063); wes-work-planning count work is a later task"
+      name: CountTaskRaised
+      title: Count Task Raised
+      summary: A bin is to be counted.
+      description: >-
+        A count task was opened for a bin (ADR 0063). It carries no expected quantity. `sku` is absent when the whole bin is to be counted. Kafka key and `subject` are the bin id.
+      contentType: application/cloudevents+json
+      tags:
+        - name: cycle-count
+          description: Raised by the count programme (ADR 0063).
+      payload:
+        $ref: "#/components/schemas/CountTaskRaisedEvent"
+      examples:
+        - name: example
+          summary: A bin is to be counted.
+          payload:
+            specversion: "1.0"
+            id: 0b7c4a1e-2f3d-4e5a-8b6c-7d8e9f0a1b2c
+            source: /warehouse/inventory-storage
+            type: com.warehouse.wms.inventory-storage.count.CountTaskRaised
+            subject: WH1-STOR-AMB-A01-01-01-A
+            time: "2026-08-21T22:00:00Z"
+            datacontenttype: application/json
+            dataschema: urn:warehouse:inventory-storage:events:CountTaskRaised:v1
+            data:
+              count_task_id: ct-1
+              site_code: WH1
+              bin: WH1-STOR-AMB-A01-01-01-A
+              reason: MANUAL
+              due_at: "2026-08-22T22:00:00Z"
+              blind: true
+    CountTaskCompleted:
+      x-no-consumer-reason: "pending: count programme (ADR 0063); wes-work-planning count work is a later task"
+      name: CountTaskCompleted
+      title: Count Task Completed
+      summary: A cycle count settled a count task.
+      description: >-
+        A cycle count of the bin completed its open task (ADR 0063). Kafka key and `subject` are the bin id.
+      contentType: application/cloudevents+json
+      tags:
+        - name: cycle-count
+          description: Raised by the count programme (ADR 0063).
+      payload:
+        $ref: "#/components/schemas/CountTaskCompletedEvent"
+      examples:
+        - name: example
+          summary: A cycle count settled a count task.
+          payload:
+            specversion: "1.0"
+            id: 0b7c4a1e-2f3d-4e5a-8b6c-7d8e9f0a1b2c
+            source: /warehouse/inventory-storage
+            type: com.warehouse.wms.inventory-storage.count.CountTaskCompleted
+            subject: WH1-STOR-AMB-A01-01-01-A
+            time: "2026-08-21T22:00:00Z"
+            datacontenttype: application/json
+            dataschema: urn:warehouse:inventory-storage:events:CountTaskCompleted:v1
+            data:
+              count_task_id: ct-1
+              bin: WH1-STOR-AMB-A01-01-01-A
+              outcome: MATCH
     StagedHoldShortfall:
       name: StagedHoldShortfall
       title: Staged Hold Shortfall
@@ -3916,6 +3979,89 @@ components:
                   type: string
                   description: The decision; always REJECT here.
                   enum: [REJECT]
+
+    CountTaskRaisedEvent:
+      description: CloudEvents envelope for a CountTaskRaised domain event (ADR 0063).
+      allOf:
+        - $ref: "#/components/schemas/CloudEventBase"
+        - type: object
+          required:
+            - type
+            - data
+          properties:
+            type:
+              type: string
+              description: Fixed event type for CountTaskRaised.
+              const: "com.warehouse.wms.inventory-storage.count.CountTaskRaised"
+            subject:
+              type: string
+              description: The bin id (also the Kafka key).
+            dataschema:
+              type: string
+              description: urn:warehouse:inventory-storage:events:CountTaskRaised:v1
+              pattern: "^urn:warehouse:inventory-storage:events:CountTaskRaised:v1$"
+            data:
+              type: object
+              required: [count_task_id, site_code, bin, reason, due_at, blind]
+              properties:
+                count_task_id:
+                  type: string
+                  description: The count task.
+                site_code:
+                  type: string
+                  description: The bin's site.
+                bin:
+                  type: string
+                  description: The bin to count.
+                sku:
+                  type: string
+                  description: The SKU that triggered it; absent for a whole-bin task.
+                reason:
+                  type: string
+                  description: Why it was raised.
+                  enum: [MANUAL, LOW_AFTER_PICK, OVERAGE, CADENCE, OBSERVATION]
+                due_at:
+                  type: string
+                  description: When it is due.
+                  format: date-time
+                blind:
+                  type: boolean
+                  description: Do not show an expected quantity.
+
+    CountTaskCompletedEvent:
+      description: CloudEvents envelope for a CountTaskCompleted domain event (ADR 0063).
+      allOf:
+        - $ref: "#/components/schemas/CloudEventBase"
+        - type: object
+          required:
+            - type
+            - data
+          properties:
+            type:
+              type: string
+              description: Fixed event type for CountTaskCompleted.
+              const: "com.warehouse.wms.inventory-storage.count.CountTaskCompleted"
+            subject:
+              type: string
+              description: The bin id (also the Kafka key).
+            dataschema:
+              type: string
+              description: urn:warehouse:inventory-storage:events:CountTaskCompleted:v1
+              pattern: "^urn:warehouse:inventory-storage:events:CountTaskCompleted:v1$"
+            data:
+              type: object
+              required: [count_task_id, bin, outcome]
+              properties:
+                count_task_id:
+                  type: string
+                  description: The count task.
+                bin:
+                  type: string
+                  description: The counted bin.
+                outcome:
+                  type: string
+                  description: What the count found against the ledger.
+                  enum: [MATCH, SHORT, OVER]
 
     StagedHoldShortfallEvent:
       description: CloudEvents envelope for a StagedHoldShortfall domain event (ADR 0058).
