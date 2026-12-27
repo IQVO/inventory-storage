@@ -203,7 +203,9 @@ func (uc *BreakCase) addLoose(ctx context.Context, plan *breakPlan) (shared.Quan
 	return produced, existing, err
 }
 
-// looseUnit finds the present LOOSE unit of the container's (sku, owner) in bin.
+// looseUnit finds the present LOOSE unit of the container's (sku, owner) that
+// stands in bin itself: a unit in a tote is loose stock too, but the broken
+// case's eaches are not in that tote.
 func (uc *BreakCase) looseUnit(ctx context.Context, bin shared.BinId, c *container.Container) (*stock.StockUnit, error) {
 	units, err := uc.Stock.FindByBin(ctx, bin)
 	if err != nil {
@@ -211,7 +213,7 @@ func (uc *BreakCase) looseUnit(ctx context.Context, bin shared.BinId, c *contain
 	}
 	for _, u := range units {
 		present := u.State() != stock.StateUnlocated && u.State() != stock.StateRemoved && u.State() != stock.StateHeld
-		if present && u.SKU() == c.SKU() && u.ReservableBy(c.OwnerRef()) {
+		if present && !u.InContainer() && u.SKU() == c.SKU() && u.ReservableBy(c.OwnerRef()) {
 			return u, nil
 		}
 	}
