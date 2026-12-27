@@ -120,6 +120,9 @@ func TestGetRelocation_ReturnsTheAppliedMove(t *testing.T) {
 	if leg["stockUnitId"] != "su-src" || leg["quantity"] != float64(4) {
 		t.Errorf("leg = %v, want su-src x4", leg)
 	}
+	if leg["destinationStockUnitId"] != got["destinationStockUnitId"] {
+		t.Errorf("leg went to %v, want the one destination %v", leg["destinationStockUnitId"], got["destinationStockUnitId"])
+	}
 }
 
 func TestGetRelocation_UnknownIdIsAToolError(t *testing.T) {

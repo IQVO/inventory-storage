@@ -32,6 +32,10 @@ func NewRelocationRepo(pool *pgxpool.Pool) *RelocationRepo {
 type relocationLegDTO struct {
 	StockUnitID string `json:"stock_unit_id"`
 	Quantity    int    `json:"quantity"`
+	// DestinationStockUnitID is absent on a relocation stored before stock was
+	// kept per lot and expiry (ADR 0065): the leg went to the row's
+	// destination_stock_unit_id.
+	DestinationStockUnitID string `json:"destination_stock_unit_id,omitempty"`
 }
 
 // Save inserts the applied relocation. A relocation is immutable: saving the
@@ -39,7 +43,7 @@ type relocationLegDTO struct {
 func (r *RelocationRepo) Save(ctx context.Context, rel *relocation.Relocation) error {
 	legs := make([]relocationLegDTO, 0, len(rel.Legs()))
 	for _, leg := range rel.Legs() {
-		legs = append(legs, relocationLegDTO{StockUnitID: leg.StockUnitID, Quantity: leg.Quantity.Int()})
+		legs = append(legs, relocationLegDTO{StockUnitID: leg.StockUnitID, Quantity: leg.Quantity.Int(), DestinationStockUnitID: leg.DestinationStockUnitID})
 	}
 	raw, err := json.Marshal(legs)
 	if err != nil {
@@ -121,7 +125,7 @@ func decodeRelocationLegs(raw []byte) ([]relocation.Leg, error) {
 		if err != nil {
 			return nil, err
 		}
-		legs = append(legs, relocation.Leg{StockUnitID: dto.StockUnitID, Quantity: qty})
+		legs = append(legs, relocation.Leg{StockUnitID: dto.StockUnitID, Quantity: qty, DestinationStockUnitID: dto.DestinationStockUnitID})
 	}
 	return legs, nil
 }

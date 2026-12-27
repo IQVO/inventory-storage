@@ -92,8 +92,9 @@ type relocationJSON struct {
 	SourceRef              string `json:"sourceRef"`
 	DestinationStockUnitID string `json:"destinationStockUnitId"`
 	Legs                   []struct {
-		StockUnitID string `json:"stockUnitId"`
-		Quantity    int    `json:"quantity"`
+		StockUnitID            string `json:"stockUnitId"`
+		Quantity               int    `json:"quantity"`
+		DestinationStockUnitID string `json:"destinationStockUnitId"`
 	} `json:"legs"`
 	OccurredAt string `json:"occurredAt"`
 }
@@ -134,6 +135,9 @@ func assertCreatedRelocation(t *testing.T, got relocationJSON) {
 	}
 	if got.DestinationStockUnitID == "" || len(got.Legs) != 1 || got.Legs[0].StockUnitID != "su-src" || got.Legs[0].Quantity != 4 {
 		t.Fatalf("outcome = dest %q legs %+v", got.DestinationStockUnitID, got.Legs)
+	}
+	if got.Legs[0].DestinationStockUnitID != got.DestinationStockUnitID {
+		t.Fatalf("leg went to %q, want the one destination %q", got.Legs[0].DestinationStockUnitID, got.DestinationStockUnitID)
 	}
 }
 

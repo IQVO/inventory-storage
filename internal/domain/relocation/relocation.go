@@ -100,13 +100,17 @@ type Spec struct {
 type Leg struct {
 	StockUnitID string
 	Quantity    shared.Quantity
+	// DestinationStockUnitID is the new unit this quantity went to: the one of
+	// the source unit's lot and expiry date.
+	DestinationStockUnitID string
 }
 
 // Relocation is the aggregate root: the requested move plus, once applied,
-// its outcome (the source legs, the destination unit, the time).
+// its outcome (the source legs, the destination units, the time).
 type Relocation struct {
-	spec                   Spec
-	legs                   []Leg
+	spec Spec
+	legs []Leg
+	// destinationStockUnitID is the first destination unit; each leg names its own.
 	destinationStockUnitID string
 	occurredAt             time.Time
 }
@@ -157,9 +161,17 @@ func validateBins(from, to shared.BinId) error {
 	return nil
 }
 
-// Rehydrate rebuilds a persisted relocation without re-running New's checks.
+// Rehydrate rebuilds a persisted relocation without re-running New's checks. A
+// leg stored without a destination went to the relocation's own: there was only
+// one before stock was kept per lot and expiry (ADR 0065).
 func Rehydrate(spec Spec, legs []Leg, destinationStockUnitID string, occurredAt time.Time) *Relocation {
-	return &Relocation{spec: spec, legs: append([]Leg(nil), legs...), destinationStockUnitID: destinationStockUnitID, occurredAt: occurredAt}
+	legs = append([]Leg(nil), legs...)
+	for i := range legs {
+		if legs[i].DestinationStockUnitID == "" {
+			legs[i].DestinationStockUnitID = destinationStockUnitID
+		}
+	}
+	return &Relocation{spec: spec, legs: legs, destinationStockUnitID: destinationStockUnitID, occurredAt: occurredAt}
 }
 
 func (r *Relocation) ID() string                     { return r.spec.ID }
@@ -176,18 +188,20 @@ func (r *Relocation) OccurredAt() time.Time          { return r.occurredAt }
 // Legs returns a copy of the source legs (empty until applied).
 func (r *Relocation) Legs() []Leg { return append([]Leg(nil), r.legs...) }
 
-// Outcome is what Apply changed: the new destination unit and the source
-// units it drew from (in draw order), all of which the caller must save.
+// Outcome is what Apply changed: the new destination units, one per lot and
+// expiry date, and the source units it drew from (both in draw order), all of
+// which the caller must save.
 type Outcome struct {
-	Destination *stock.StockUnit
-	Touched     []*stock.StockUnit
+	Destinations []*stock.StockUnit
+	Touched      []*stock.StockUnit
 }
 
 // Apply performs the move on the given aggregates, in memory: it draws the
 // quantity from the USABLE quantity of the SKU's units in the source bin
 // (ascending unit id, so concurrent movers lock rows alike), releases the
-// source bin's occupancy, occupies the destination bin, and creates the
-// destination StockUnit (destUnitID) in the relocation's site custody.
+// source bin's occupancy, occupies the destination bin, and creates one
+// destination StockUnit per lot and expiry date drawn, in the relocation's site
+// custody. nextID mints their ids, once each, in that order.
 //
 // Every rule is checked before anything changes, so a rejected Apply leaves
 // the units, the bins and the relocation untouched: both bins must be the
@@ -195,15 +209,15 @@ type Outcome struct {
 // move (stock.ErrInsufficientUsable); the destination must have room
 // (location.ErrBinFull) and the source bin's occupancy must cover the move
 // (location.ErrReleaseExceedsOccupancy).
-func (r *Relocation) Apply(units []*stock.StockUnit, from, to *location.Bin, destUnitID string, at time.Time) (Outcome, error) {
-	if err := r.checkApplicable(from, to, destUnitID); err != nil {
+func (r *Relocation) Apply(units []*stock.StockUnit, from, to *location.Bin, nextID func() (string, error), at time.Time) (Outcome, error) {
+	if err := r.checkApplicable(from, to); err != nil {
 		return Outcome{}, err
 	}
 	plan, err := r.drawPlan(units)
 	if err != nil {
 		return Outcome{}, err
 	}
-	dest, err := stock.NewStockUnitAtSite(destUnitID, r.spec.SKU, r.spec.ToBin, r.spec.Quantity, r.spec.SiteID)
+	dests, legs, err := r.destinations(plan, nextID)
 	if err != nil {
 		return Outcome{}, err
 	}
@@ -212,26 +226,58 @@ func (r *Relocation) Apply(units []*stock.StockUnit, from, to *location.Bin, des
 	}
 
 	touched := make([]*stock.StockUnit, 0, len(plan))
-	legs := make([]Leg, 0, len(plan))
 	for _, p := range plan {
 		if err := p.unit.RelocateOut(p.take); err != nil {
 			return Outcome{}, err
 		}
 		touched = append(touched, p.unit)
-		legs = append(legs, Leg{StockUnitID: p.unit.ID(), Quantity: p.take})
 	}
 	r.legs = legs
-	r.destinationStockUnitID = destUnitID
+	r.destinationStockUnitID = dests[0].ID()
 	r.occurredAt = at
-	return Outcome{Destination: dest, Touched: touched}, nil
+	return Outcome{Destinations: dests, Touched: touched}, nil
 }
 
-func (r *Relocation) checkApplicable(from, to *location.Bin, destUnitID string) error {
+// destinations builds, without changing anything, the new units of a plan and
+// the legs that name them: draws of one lot and expiry date share a unit, and
+// the units stand in the order the plan first meets their date.
+func (r *Relocation) destinations(plan []draw, nextID func() (string, error)) ([]*stock.StockUnit, []Leg, error) {
+	total := make(map[stock.LotDate]shared.Quantity, 1)
+	order := make([]stock.LotDate, 0, 1)
+	for _, p := range plan {
+		d := p.unit.LotDate()
+		if _, seen := total[d]; !seen {
+			order = append(order, d)
+		}
+		total[d] += p.take
+	}
+	units := make([]*stock.StockUnit, 0, len(order))
+	idOf := make(map[stock.LotDate]string, len(order))
+	for _, d := range order {
+		id, err := nextID()
+		if err != nil {
+			return nil, nil, err
+		}
+		if strings.TrimSpace(id) == "" {
+			return nil, nil, ErrEmptyID
+		}
+		unit, err := stock.NewStockUnitAtSite(id, r.spec.SKU, r.spec.ToBin, total[d], r.spec.SiteID)
+		if err != nil {
+			return nil, nil, err
+		}
+		idOf[d] = id
+		units = append(units, unit.WithLotDate(d))
+	}
+	legs := make([]Leg, 0, len(plan))
+	for _, p := range plan {
+		legs = append(legs, Leg{StockUnitID: p.unit.ID(), Quantity: p.take, DestinationStockUnitID: idOf[p.unit.LotDate()]})
+	}
+	return units, legs, nil
+}
+
+func (r *Relocation) checkApplicable(from, to *location.Bin) error {
 	if r.destinationStockUnitID != "" {
 		return ErrAlreadyApplied
-	}
-	if strings.TrimSpace(destUnitID) == "" {
-		return ErrEmptyID
 	}
 	if from.ID() != r.spec.FromBin || to.ID() != r.spec.ToBin {
 		return ErrBinMismatch

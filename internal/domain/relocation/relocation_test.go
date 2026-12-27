@@ -119,6 +119,15 @@ func TestReplenishmentReason_AcceptedByNewRejectedByParseReason(t *testing.T) {
 
 // --- Apply ---------------------------------------------------------------------
 
+// ids is an id source that hands out these ids in order.
+func ids(next ...string) func() (string, error) {
+	return func() (string, error) {
+		id := next[0]
+		next = next[1:]
+		return id, nil
+	}
+}
+
 func unitAt(t *testing.T, id string, bin shared.BinId, qty, reserved int) *stock.StockUnit {
 	t.Helper()
 	state := stock.StateAvailable
@@ -140,7 +149,7 @@ func TestApply_MovesTheQuantityAcrossBinsAndUnits(t *testing.T) {
 	b := unitAt(t, "su-a", fromCode, 4, 0)
 	units := []*stock.StockUnit{a, b}
 
-	out, err := r.Apply(units, from, to, "su-dest", at)
+	out, err := r.Apply(units, from, to, ids("su-dest"), at)
 	if err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
@@ -151,11 +160,14 @@ func TestApply_MovesTheQuantityAcrossBinsAndUnits(t *testing.T) {
 	if from.Occupied() != 7 || to.Occupied() != 8 {
 		t.Fatalf("bins: from occupied %d (want 7), to occupied %d (want 8)", from.Occupied(), to.Occupied())
 	}
-	assertDestination(t, out.Destination)
+	if len(out.Destinations) != 1 {
+		t.Fatalf("%d destination units, want one: both sources are undated", len(out.Destinations))
+	}
+	assertDestination(t, out.Destinations[0])
 	if len(out.Touched) != 2 || out.Touched[0] != b || out.Touched[1] != a {
 		t.Fatalf("touched units must be the drawn units in draw order, got %v", out.Touched)
 	}
-	assertLegs(t, r.Legs(), []Leg{{StockUnitID: "su-a", Quantity: 4}, {StockUnitID: "su-b", Quantity: 1}})
+	assertLegs(t, r.Legs(), []Leg{{StockUnitID: "su-a", Quantity: 4, DestinationStockUnitID: "su-dest"}, {StockUnitID: "su-b", Quantity: 1, DestinationStockUnitID: "su-dest"}})
 	if r.DestinationStockUnitID() != "su-dest" || !r.OccurredAt().Equal(at) {
 		t.Fatalf("outcome not recorded: dest %q at %v", r.DestinationStockUnitID(), r.OccurredAt())
 	}
@@ -198,7 +210,7 @@ func TestApply_StopsDrawingOnceTheQuantityIsCovered(t *testing.T) {
 	first := unitAt(t, "su-1", fromCode, 4, 0)
 	second := unitAt(t, "su-2", fromCode, 5, 0)
 
-	out, err := r.Apply([]*stock.StockUnit{second, first}, from, to, "su-dest", at)
+	out, err := r.Apply([]*stock.StockUnit{second, first}, from, to, ids("su-dest"), at)
 	if err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
@@ -222,7 +234,7 @@ func TestApply_SkipsReservedQuantityOtherSKUsOtherBinsAndDeadUnits(t *testing.T)
 	fullyReserved := unitAt(t, "su-5", fromCode, 2, 2)
 	free := unitAt(t, "su-6", fromCode, 2, 0)
 
-	_, err := r.Apply([]*stock.StockUnit{reserved, otherSKU, otherBin, unlocated, fullyReserved, free}, from, to, "su-dest", at)
+	_, err := r.Apply([]*stock.StockUnit{reserved, otherSKU, otherBin, unlocated, fullyReserved, free}, from, to, ids("su-dest"), at)
 	if err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
@@ -235,7 +247,7 @@ func TestApply_SkipsReservedQuantityOtherSKUsOtherBinsAndDeadUnits(t *testing.T)
 	if free.Quantity() != 0 {
 		t.Fatalf("su-6 quantity %d, want 0", free.Quantity())
 	}
-	assertLegs(t, r.Legs(), []Leg{{StockUnitID: "su-1", Quantity: 1}, {StockUnitID: "su-6", Quantity: 2}})
+	assertLegs(t, r.Legs(), []Leg{{StockUnitID: "su-1", Quantity: 1, DestinationStockUnitID: "su-dest"}, {StockUnitID: "su-6", Quantity: 2, DestinationStockUnitID: "su-dest"}})
 }
 
 func TestApply_InsufficientUsableChangesNothing(t *testing.T) {
@@ -244,7 +256,7 @@ func TestApply_InsufficientUsableChangesNothing(t *testing.T) {
 	a := unitAt(t, "su-1", fromCode, 4, 0)
 	b := unitAt(t, "su-2", fromCode, 6, 6)
 
-	_, err := r.Apply([]*stock.StockUnit{a, b}, from, to, "su-dest", at)
+	_, err := r.Apply([]*stock.StockUnit{a, b}, from, to, ids("su-dest"), at)
 	if !errors.Is(err, stock.ErrInsufficientUsable) {
 		t.Fatalf("err = %v, want ErrInsufficientUsable", err)
 	}
@@ -258,7 +270,7 @@ func TestApply_ExactlyTheUsableQuantityIsEnough(t *testing.T) {
 	from, to := bins(5, 5, 0)
 	a := unitAt(t, "su-1", fromCode, 5, 0)
 
-	if _, err := r.Apply([]*stock.StockUnit{a}, from, to, "su-dest", at); err != nil {
+	if _, err := r.Apply([]*stock.StockUnit{a}, from, to, ids("su-dest"), at); err != nil {
 		t.Fatalf("moving exactly the usable quantity into exactly the free space must succeed: %v", err)
 	}
 	if !to.IsFull() || from.Occupied() != 0 {
@@ -270,7 +282,7 @@ func TestApply_NoUnitsIsInsufficient(t *testing.T) {
 	r, _ := New(validSpec())
 	from, to := bins(0, 20, 0)
 
-	if _, err := r.Apply(nil, from, to, "su-dest", at); !errors.Is(err, stock.ErrInsufficientUsable) {
+	if _, err := r.Apply(nil, from, to, ids("su-dest"), at); !errors.Is(err, stock.ErrInsufficientUsable) {
 		t.Fatalf("err = %v, want ErrInsufficientUsable", err)
 	}
 }
@@ -280,7 +292,7 @@ func TestApply_DestinationFullChangesNothing(t *testing.T) {
 	from, to := bins(5, 10, 6)
 	a := unitAt(t, "su-1", fromCode, 5, 0)
 
-	_, err := r.Apply([]*stock.StockUnit{a}, from, to, "su-dest", at)
+	_, err := r.Apply([]*stock.StockUnit{a}, from, to, ids("su-dest"), at)
 	if !errors.Is(err, location.ErrBinFull) {
 		t.Fatalf("err = %v, want ErrBinFull", err)
 	}
@@ -294,7 +306,7 @@ func TestApply_SourceOccupancyBelowTheQuantityIsRejected(t *testing.T) {
 	from, to := bins(2, 20, 0)
 	a := unitAt(t, "su-1", fromCode, 5, 0)
 
-	_, err := r.Apply([]*stock.StockUnit{a}, from, to, "su-dest", at)
+	_, err := r.Apply([]*stock.StockUnit{a}, from, to, ids("su-dest"), at)
 	if !errors.Is(err, location.ErrReleaseExceedsOccupancy) {
 		t.Fatalf("err = %v, want ErrReleaseExceedsOccupancy", err)
 	}
@@ -309,7 +321,7 @@ func TestApply_BinsMustBelongToTheSite(t *testing.T) {
 
 	wrongTo := location.RehydrateBin(toCode, 20, 0, 1)
 	foreignFrom := location.RehydrateBinAtSite(fromCode, 20, 5, "WH2", 1)
-	if _, err := r.Apply([]*stock.StockUnit{unit}, foreignFrom, wrongTo, "su-dest", at); !errors.Is(err, ErrBinNotAtSite) {
+	if _, err := r.Apply([]*stock.StockUnit{unit}, foreignFrom, wrongTo, ids("su-dest"), at); !errors.Is(err, ErrBinNotAtSite) {
 		t.Fatalf("source at another site: err = %v, want ErrBinNotAtSite", err)
 	}
 
@@ -318,7 +330,7 @@ func TestApply_BinsMustBelongToTheSite(t *testing.T) {
 	r2spec := validSpec()
 	r2spec.ToBin = otherWH
 	r2, _ := New(r2spec)
-	if _, err := r2.Apply([]*stock.StockUnit{unit}, from, foreignTo, "su-dest", at); !errors.Is(err, ErrBinNotAtSite) {
+	if _, err := r2.Apply([]*stock.StockUnit{unit}, from, foreignTo, ids("su-dest"), at); !errors.Is(err, ErrBinNotAtSite) {
 		t.Fatalf("destination at another site: err = %v, want ErrBinNotAtSite", err)
 	}
 	if unit.Quantity() != 5 || from.Occupied() != 5 {
@@ -331,10 +343,10 @@ func TestApply_BinsMustBeTheOnesNamed(t *testing.T) {
 	unit := unitAt(t, "su-1", fromCode, 5, 0)
 	from, to := bins(5, 20, 0)
 
-	if _, err := r.Apply([]*stock.StockUnit{unit}, to, from, "su-dest", at); !errors.Is(err, ErrBinMismatch) {
+	if _, err := r.Apply([]*stock.StockUnit{unit}, to, from, ids("su-dest"), at); !errors.Is(err, ErrBinMismatch) {
 		t.Fatalf("swapped bins: err = %v, want ErrBinMismatch", err)
 	}
-	if _, err := r.Apply([]*stock.StockUnit{unit}, from, from, "su-dest", at); !errors.Is(err, ErrBinMismatch) {
+	if _, err := r.Apply([]*stock.StockUnit{unit}, from, from, ids("su-dest"), at); !errors.Is(err, ErrBinMismatch) {
 		t.Fatalf("wrong destination: err = %v, want ErrBinMismatch", err)
 	}
 }
@@ -343,10 +355,10 @@ func TestApply_TwiceIsRejected(t *testing.T) {
 	r, _ := New(validSpec())
 	from, to := bins(10, 20, 0)
 	unit := unitAt(t, "su-1", fromCode, 10, 0)
-	if _, err := r.Apply([]*stock.StockUnit{unit}, from, to, "su-dest", at); err != nil {
+	if _, err := r.Apply([]*stock.StockUnit{unit}, from, to, ids("su-dest"), at); err != nil {
 		t.Fatalf("first Apply: %v", err)
 	}
-	if _, err := r.Apply([]*stock.StockUnit{unit}, from, to, "su-dest-2", at); !errors.Is(err, ErrAlreadyApplied) {
+	if _, err := r.Apply([]*stock.StockUnit{unit}, from, to, ids("su-dest-2"), at); !errors.Is(err, ErrAlreadyApplied) {
 		t.Fatalf("second Apply: err = %v, want ErrAlreadyApplied", err)
 	}
 	if unit.Quantity() != 5 {
@@ -359,7 +371,7 @@ func TestApply_RequiresADestinationUnitID(t *testing.T) {
 	from, to := bins(10, 20, 0)
 	unit := unitAt(t, "su-1", fromCode, 10, 0)
 
-	if _, err := r.Apply([]*stock.StockUnit{unit}, from, to, "", at); !errors.Is(err, ErrEmptyID) {
+	if _, err := r.Apply([]*stock.StockUnit{unit}, from, to, ids(""), at); !errors.Is(err, ErrEmptyID) {
 		t.Fatalf("err = %v, want ErrEmptyID", err)
 	}
 	if unit.Quantity() != 10 {
@@ -371,7 +383,7 @@ func TestStockRelocatedEvent(t *testing.T) {
 	r, _ := New(validSpec())
 	from, to := bins(10, 20, 0)
 	unit := unitAt(t, "su-1", fromCode, 10, 0)
-	if _, err := r.Apply([]*stock.StockUnit{unit}, from, to, "su-dest", at); err != nil {
+	if _, err := r.Apply([]*stock.StockUnit{unit}, from, to, ids("su-dest"), at); err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
 

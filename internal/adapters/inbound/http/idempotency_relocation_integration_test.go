@@ -109,6 +109,44 @@ func TestIdempotency_Relocate_ReplayMovesStockOnce(t *testing.T) {
 	}
 }
 
+// A move of two dates answers one relocation that names a unit per date; the
+// replay answers the same bytes and creates no further unit.
+func TestIdempotency_Relocate_ReplayOfATwoDateMoveCreatesNoFurtherUnit(t *testing.T) {
+	pool := idempotencyDB(t)
+	fx := newIdempotencyFixture(t, pool)
+	seedRelocationBins(t, pool)
+	if _, err := pool.Exec(context.Background(), `UPDATE stock_units SET quantity = 3, expires_on = '2028-01-01' WHERE id = 'su-idem-rel'`); err != nil {
+		t.Fatal(err)
+	}
+	d, err := stock.NewLotDate("", "2027-01-01")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, _ := stock.NewStockUnit("su-idem-rel-2", "SKU-IDEM-REL", shared.BinId(idemRelFrom), 7)
+	if err := postgres.NewStockRepo(pool).Save(context.Background(), second.WithLotDate(d)); err != nil {
+		t.Fatal(err)
+	}
+
+	first := doRelocate(fx.router, "rel-key-dates", relocationBody(4))
+	replay := doRelocate(fx.router, "rel-key-dates", relocationBody(4))
+	if first.Code != http.StatusCreated || replay.Code != first.Code || replay.Body.String() != first.Body.String() {
+		t.Fatalf("first %d %s\nreplay %d %s", first.Code, first.Body, replay.Code, replay.Body)
+	}
+	got := decodeRelocation(t, first.Body.Bytes())
+	if len(got.Legs) != 2 || got.Legs[0].DestinationStockUnitID != got.DestinationStockUnitID ||
+		got.Legs[1].DestinationStockUnitID == "" || got.Legs[1].DestinationStockUnitID == got.DestinationStockUnitID {
+		t.Fatalf("relocation %+v, want two legs to two units, the first named on top", got)
+	}
+	var units, quantity int
+	if err := pool.QueryRow(context.Background(),
+		`SELECT count(*), sum(quantity) FROM stock_units WHERE bin_id = $1`, idemRelTo).Scan(&units, &quantity); err != nil {
+		t.Fatal(err)
+	}
+	if units != 2 || quantity != 4 || countRelocations(t, pool) != 1 || fx.publisher.Count() != 1 {
+		t.Fatalf("%d units of %d in total, %d relocations, %d events, want 2 of 4, 1 and 1", units, quantity, countRelocations(t, pool), fx.publisher.Count())
+	}
+}
+
 func TestIdempotency_Relocate_SameKeyDifferentBodyIs409(t *testing.T) {
 	pool := idempotencyDB(t)
 	fx := newIdempotencyFixture(t, pool)

@@ -41,12 +41,14 @@ type relocationView struct {
 type relocationLegView struct {
 	StockUnitId string `json:"stockUnitId"`
 	Quantity    int    `json:"quantity"`
+	// DestinationStockUnitId is the new unit this leg's quantity went to.
+	DestinationStockUnitId string `json:"destinationStockUnitId,omitempty"`
 }
 
 func toRelocationView(r *relocation.Relocation) relocationView {
 	legs := make([]relocationLegView, 0, len(r.Legs()))
 	for _, leg := range r.Legs() {
-		legs = append(legs, relocationLegView{StockUnitId: leg.StockUnitID, Quantity: leg.Quantity.Int()})
+		legs = append(legs, relocationLegView{StockUnitId: leg.StockUnitID, Quantity: leg.Quantity.Int(), DestinationStockUnitId: leg.DestinationStockUnitID})
 	}
 	return relocationView{
 		RelocationId:           r.ID(),

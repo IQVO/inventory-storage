@@ -17,6 +17,7 @@ import (
 type relUnit struct {
 	bin           shared.BinId
 	qty, reserved int
+	lotDate       stock.LotDate
 	drawable      bool // the relocation's SKU, loose, fleet-owned, in no container
 }
 
@@ -29,7 +30,8 @@ func (u relUnit) usable() int {
 
 // relocationHarness models two bins of one site and the stock units in them (ADR 0039):
 // a relocation moves exactly its quantity of usable, loose, fleet-owned stock of its SKU
-// from one bin to the other, drawing units in id order, or changes nothing at all.
+// from one bin to the other, drawing units in id order, into one new unit per lot and
+// date, or changes nothing at all.
 type relocationHarness struct {
 	units   []*stock.StockUnit
 	bins    map[shared.BinId]*location.Bin
@@ -110,8 +112,8 @@ func (h *relocationHarness) relocate(t *rapid.T) {
 	qty := rapid.OneOf(rapid.IntRange(1, 25), rapid.Just(max(1, h.drawableUsable(from)))).Draw(t, "qty")
 	r := h.newRelocation(t, from, qty)
 	want, wantErr := h.predict(from, h.other(from), qty)
-	destID := fmt.Sprintf("dest-%d", h.seq)
-	out, err := r.Apply(h.units, h.bins[from], h.bins[h.other(from)], destID, at)
+	dests := h.destinations(want)
+	out, err := r.Apply(h.units, h.bins[from], h.bins[h.other(from)], h.nextDest(), at)
 	if wantErr != nil {
 		if !errors.Is(err, wantErr) {
 			t.Fatalf("relocate %d from %s: got %v, want %v", qty, from, err, wantErr)
@@ -123,12 +125,47 @@ func (h *relocationHarness) relocate(t *rapid.T) {
 	if err != nil {
 		t.Fatalf("relocate %d from %s: unexpected %v", qty, from, err)
 	}
-	h.applyModel(t, r, out, want, destID)
+	h.applyModel(t, r, out, want, dests)
+}
+
+// nextDest is the id source of the current relocation: dest-<seq>-0, -1, ...
+func (h *relocationHarness) nextDest() func() (string, error) {
+	n := -1
+	return func() (string, error) {
+		n++
+		return fmt.Sprintf("dest-%d-%d", h.seq, n), nil
+	}
+}
+
+// modelDest is one unit the model expects in the destination bin.
+type modelDest struct {
+	id      string
+	qty     int
+	lotDate stock.LotDate
+}
+
+// destinations groups the model's legs by lot and date, in draw order, and names each
+// leg's destination.
+func (h *relocationHarness) destinations(legs []Leg) []modelDest {
+	var dests []modelDest
+	for i, leg := range legs {
+		d := h.mUnits[leg.StockUnitID].lotDate
+		g := 0
+		for g < len(dests) && dests[g].lotDate != d {
+			g++
+		}
+		if g == len(dests) {
+			dests = append(dests, modelDest{id: fmt.Sprintf("dest-%d-%d", h.seq, g), lotDate: d})
+		}
+		dests[g].qty += leg.Quantity.Int()
+		legs[i].DestinationStockUnitID = dests[g].id
+	}
+	return dests
 }
 
 // applyModel checks a successful relocation, then advances the model.
-func (h *relocationHarness) applyModel(t *rapid.T, r *Relocation, out Outcome, want []Leg, destID string) {
-	checkApplied(t, r, out, want, destID)
+func (h *relocationHarness) applyModel(t *rapid.T, r *Relocation, out Outcome, want []Leg, dests []modelDest) {
+	checkApplied(t, r, out, want, dests)
 	for _, leg := range want {
 		u := h.mUnits[leg.StockUnitID]
 		u.qty -= leg.Quantity.Int()
@@ -136,30 +173,43 @@ func (h *relocationHarness) applyModel(t *rapid.T, r *Relocation, out Outcome, w
 	}
 	h.mOcc[r.FromBin()] -= r.Quantity().Int()
 	h.mOcc[r.ToBin()] += r.Quantity().Int()
-	h.mUnits[destID] = relUnit{bin: r.ToBin(), qty: r.Quantity().Int(), drawable: true}
-	h.units = append(h.units, out.Destination)
+	for _, d := range dests {
+		h.mUnits[d.id] = relUnit{bin: r.ToBin(), qty: d.qty, lotDate: d.lotDate, drawable: true}
+	}
+	h.units = append(h.units, out.Destinations...)
 	h.applied = append(h.applied, r)
 	h.outcome = "APPLIED"
+	if len(dests) > 1 {
+		h.outcome = "APPLIED_SEVERAL_DATES"
+	}
 	h.check(t)
 }
 
 // checkApplied is the postcondition of a successful Apply: the model's legs, one touched
-// unit per leg, a fresh AVAILABLE destination unit holding the whole quantity in the
-// destination bin, and a StockRelocated event naming the move.
-func checkApplied(t *rapid.T, r *Relocation, out Outcome, want []Leg, destID string) {
+// unit per leg, one fresh AVAILABLE unit per lot and date in the destination bin, and a StockRelocated event naming the move.
+func checkApplied(t *rapid.T, r *Relocation, out Outcome, want []Leg, dests []modelDest) {
 	if got := r.Legs(); fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("legs %v, model %v", got, want)
 	}
 	if len(out.Touched) != len(want) {
 		t.Fatalf("touched %d units, model drew %d", len(out.Touched), len(want))
 	}
-	d := out.Destination
-	if d.ID() != destID || d.BinID() != r.ToBin() || d.Quantity() != r.Quantity() || d.SiteID() != "WH1" || d.State() != stock.StateAvailable || r.DestinationStockUnitID() != destID {
-		t.Fatalf("destination %+v", d)
-	}
+	checkDestinations(t, r, out, dests)
 	ev := r.Event()
 	if ev.RelocationID != r.ID() || ev.FromBin != r.FromBin() || ev.ToBin != r.ToBin() || ev.Quantity != r.Quantity() || !ev.OccurredAt().Equal(at) || ev.EventName() != "StockRelocated" {
 		t.Fatalf("event %+v", ev)
+	}
+}
+
+// checkDestinations compares the new units with the model's, one per lot and date.
+func checkDestinations(t *rapid.T, r *Relocation, out Outcome, dests []modelDest) {
+	if len(out.Destinations) != len(dests) || r.DestinationStockUnitID() != dests[0].id {
+		t.Fatalf("%d destinations, first %s; model %+v", len(out.Destinations), r.DestinationStockUnitID(), dests)
+	}
+	for i, d := range out.Destinations {
+		if d.ID() != dests[i].id || d.Quantity().Int() != dests[i].qty || d.LotDate() != dests[i].lotDate || d.BinID() != r.ToBin() || d.SiteID() != "WH1" || d.State() != stock.StateAvailable {
+			t.Fatalf("destination %+v, model %+v", d, dests[i])
+		}
 	}
 }
 
@@ -169,7 +219,7 @@ func (h *relocationHarness) reapply(t *rapid.T) {
 		t.Skip("nothing applied yet")
 	}
 	r := rapid.SampledFrom(h.applied).Draw(t, "applied")
-	_, err := r.Apply(h.units, h.bins[r.FromBin()], h.bins[r.ToBin()], "dest-again", at)
+	_, err := r.Apply(h.units, h.bins[r.FromBin()], h.bins[r.ToBin()], ids("dest-again"), at)
 	if !errors.Is(err, ErrAlreadyApplied) {
 		t.Fatalf("reapply %s: %v, want ErrAlreadyApplied", r.ID(), err)
 	}
@@ -187,11 +237,15 @@ func (h *relocationHarness) misapply(t *rapid.T) {
 	case "swapped":
 		fromBin, toBin = toBin, fromBin
 	case "emptyDest":
+		// An id is asked for only once the stock covers the move.
 		dest, want = " ", ErrEmptyID
+		if h.drawableUsable(from) == 0 {
+			want = stock.ErrInsufficientUsable
+		}
 	default:
 		r.spec.SiteID, want = "WH2", ErrBinNotAtSite
 	}
-	if _, err := r.Apply(h.units, fromBin, toBin, dest, at); !errors.Is(err, want) {
+	if _, err := r.Apply(h.units, fromBin, toBin, ids(dest), at); !errors.Is(err, want) {
 		t.Fatalf("misapply: %v, want %v", err, want)
 	}
 	h.check(t)
@@ -213,7 +267,7 @@ func (h *relocationHarness) reserve(t *rapid.T) {
 func (h *relocationHarness) check(t *rapid.T) {
 	for _, u := range h.units {
 		m := h.mUnits[u.ID()]
-		if u.Quantity().Int() != m.qty || u.Reserved().Int() != m.reserved || u.BinID() != m.bin {
+		if u.Quantity().Int() != m.qty || u.Reserved().Int() != m.reserved || u.BinID() != m.bin || u.LotDate() != m.lotDate {
 			t.Fatalf("unit %s qty=%d reserved=%d bin=%s, model %+v", u.ID(), u.Quantity(), u.Reserved(), u.BinID(), m)
 		}
 		if m.qty == 0 && u.State() != stock.StateRemoved {
@@ -256,8 +310,12 @@ func (h *relocationHarness) addUnit(t *rapid.T, id string, bin shared.BinId) {
 	if kind == "inTote" {
 		u.WithContainer("TOTE-1")
 	}
-	h.units = append(h.units, u)
-	h.mUnits[id] = relUnit{bin: bin, qty: qty, drawable: kind == "loose"}
+	d, err := stock.NewLotDate("", rapid.SampledFrom([]string{"", "2027-03-01", "2027-04-01"}).Draw(t, "expiresOn"))
+	if err != nil {
+		t.Fatalf("lot date: %v", err)
+	}
+	h.units = append(h.units, u.WithLotDate(d))
+	h.mUnits[id] = relUnit{bin: bin, qty: qty, lotDate: d, drawable: kind == "loose"}
 	h.mOcc[bin] += qty
 }
 
@@ -292,5 +350,5 @@ func TestRelocationModelProp(t *testing.T) {
 func TestRelocationModelPropCoverage(t *testing.T) {
 	cov := newModelCoverage()
 	rapid.Check(t, func(t *rapid.T) { runRelocationModel(t, cov) })
-	cov.require(t, "APPLIED", stock.ErrInsufficientUsable.Error(), location.ErrBinFull.Error(), location.ErrReleaseExceedsOccupancy.Error())
+	cov.require(t, "APPLIED", "APPLIED_SEVERAL_DATES", stock.ErrInsufficientUsable.Error(), location.ErrBinFull.Error(), location.ErrReleaseExceedsOccupancy.Error())
 }

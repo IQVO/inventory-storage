@@ -26,6 +26,8 @@ type relocateStockRequest struct {
 type relocationLegResponse struct {
 	StockUnitID string `json:"stockUnitId"`
 	Quantity    int    `json:"quantity"`
+	// DestinationStockUnitID is the new unit this leg's quantity went to.
+	DestinationStockUnitID string `json:"destinationStockUnitId,omitempty"`
 }
 
 type relocationResponse struct {
@@ -45,7 +47,7 @@ type relocationResponse struct {
 func toRelocationResponse(r *relocation.Relocation) relocationResponse {
 	legs := make([]relocationLegResponse, 0, len(r.Legs()))
 	for _, leg := range r.Legs() {
-		legs = append(legs, relocationLegResponse{StockUnitID: leg.StockUnitID, Quantity: leg.Quantity.Int()})
+		legs = append(legs, relocationLegResponse{StockUnitID: leg.StockUnitID, Quantity: leg.Quantity.Int(), DestinationStockUnitID: leg.DestinationStockUnitID})
 	}
 	return relocationResponse{
 		ID:                     r.ID(),
