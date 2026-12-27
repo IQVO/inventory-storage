@@ -38,8 +38,9 @@ type LotDate struct {
 
 // NewLotDate builds a LotDate from a lot of at most MaxLotLength characters and
 // a YYYY-MM-DD date, either of which may be empty. Day 00 is the last day of
-// the month: a GS1 label may leave the day out, and inbound-receiving passes it
-// on as printed. It returns an error wrapping ErrInvalidLot or
+// the month: a GS1 label may leave the day out. inbound-receiving resolves a
+// scanned label itself, but passes a typed expiry on as given, so that one can
+// still say 00. It returns an error wrapping ErrInvalidLot or
 // ErrInvalidExpiresOn for anything else. The lot is kept exactly as given.
 func NewLotDate(lot, expiresOn string) (LotDate, error) {
 	if !validLot(lot) {

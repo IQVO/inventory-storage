@@ -36,9 +36,10 @@ In this context "expiry" already names a reservation's timeout.
    columns and payloads the goods' date is `expiresOn` / `expires_on`, never
    "expiry".
 2. The date is written `YYYY-MM-DD`. Day `00` is read as the last day of the
-   month, because a GS1 label may leave the day out and inbound-receiving
-   publishes it as printed. Anything else is refused with a named error; a
-   LotDate never holds a guess.
+   month, because a GS1 label may leave the day out. inbound-receiving already
+   resolves a scanned label to that day; only an expiry typed in a request is
+   passed on as given and can still carry day `00`. Anything else is refused
+   with a named error; a LotDate never holds a guess.
 3. `StockUnit` carries one LotDate. A unit split off another keeps it.
 4. **Units may merge only when SKU, owner, lot and `expiresOn` are all equal.**
    Two dates of one SKU in one bin are two units, as two owners already are.
@@ -59,6 +60,10 @@ In this context "expiry" already names a reservation's timeout.
 - The previous release keeps working on the new schema during a rolling deploy:
   it names its columns, inserts NULL into the new ones and leaves them alone on
   update. A rollback below `0047` drops whatever was recorded.
+- **One limit on that rollout.** A pod older than `0047` that splits a dated unit
+  (a cycle count shortfall in exact mode) writes the lost part undated, because
+  it does not know the columns. It cannot happen while nothing records a date. A
+  release that records dates must not run beside a release older than `0047`.
 - `BinStockLevelChanged` stays per bin, SKU and owner: a level sums all dates.
 - A bin can hold more stock units than before once dates are recorded, one per
   lot and date.
