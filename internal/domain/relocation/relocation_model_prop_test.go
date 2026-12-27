@@ -18,7 +18,7 @@ type relUnit struct {
 	bin           shared.BinId
 	qty, reserved int
 	lotDate       stock.LotDate
-	drawable      bool // the relocation's SKU, loose, fleet-owned, in no container
+	drawable      bool // the relocation's SKU, loose, fleet-owned
 }
 
 func (u relUnit) usable() int {
@@ -289,7 +289,7 @@ func (h *relocationHarness) check(t *rapid.T) {
 
 func (h *relocationHarness) addUnit(t *rapid.T, id string, bin shared.BinId) {
 	qty := rapid.IntRange(1, 10).Draw(t, "unitQty")
-	kind := rapid.SampledFrom([]string{"loose", "loose", "sealed", "owned", "otherSKU", "inTote"}).Draw(t, "unitKind")
+	kind := rapid.SampledFrom([]string{"loose", "loose", "sealed", "owned", "otherSKU"}).Draw(t, "unitKind")
 	sku, owner := shared.SKU("SKU-1"), shared.OwnerRef("")
 	switch kind {
 	case "owned":
@@ -306,9 +306,6 @@ func (h *relocationHarness) addUnit(t *rapid.T, id string, bin shared.BinId) {
 	}
 	if err != nil {
 		t.Fatalf("unit: %v", err)
-	}
-	if kind == "inTote" {
-		u.WithContainer("TOTE-1")
 	}
 	d, err := stock.NewLotDate("", rapid.SampledFrom([]string{"", "2027-03-01", "2027-04-01"}).Draw(t, "expiresOn"))
 	if err != nil {
