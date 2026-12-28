@@ -47,6 +47,8 @@ const (
 	ReasonOverage      Reason = "OVERAGE"
 	ReasonCadence      Reason = "CADENCE"
 	ReasonObservation  Reason = "OBSERVATION"
+	// ReasonShortPick: a picker could not take what the pick asked for (ADR 0067).
+	ReasonShortPick Reason = "SHORT_PICK"
 )
 
 // Outcome is what the count that completed a task found.

@@ -102,6 +102,7 @@ func TestPolicy_TriggersAndDeadline(t *testing.T) {
 	for name, on := range map[string]count.Policy{
 		"low": {LowAfterPickThreshold: &two}, "overage": {OverageRecount: true},
 		"observation": {ObservationRecount: true}, "cadence": {CadenceIntervalHours: 1},
+		"short pick": {ShortPickRecount: true},
 	} {
 		if !on.Automatic() {
 			t.Errorf("%s is an automatic trigger", name)

@@ -43,7 +43,7 @@ func (w *world) wireCounts(s *inboundhttp.Server) {
 	}
 	consumer := &inboundkafka.TaskCompletedConsumer{Logger: slog.Default(), Count: &usecases.ApplyCountTask{
 		Count: s.RunCycleCount, Tasks: uc, ProcessedEvents: memory.NewProcessedEventRepo(),
-	}}
+	}, ShortPick: &usecases.ApplyPickShort{Tasks: uc, ProcessedEvents: memory.NewProcessedEventRepo()}}
 	w.counts = countWorld{uc: uc, consumer: consumer, exact: func() {
 		uc.ExactShortfall, s.RunCycleCount.ExactShortfall = true, true
 	}}
@@ -82,6 +82,22 @@ func (w *world) theFloorCounts(ctx context.Context, counted int, bin string) err
 }
 
 func (w *world) theFloorCountIsDeliveredAgain(ctx context.Context) error {
+	return w.counts.consumer.Handle(ctx, w.counts.delivered)
+}
+
+// aShortPickIsReported delivers fulfillment-execution's PickShortReported.
+func (w *world) aShortPickIsReported(ctx context.Context, sku, bin string) error {
+	value, err := json.Marshal(map[string]any{
+		"specversion": "1.0", "id": "ce-short-1", "source": "/warehouse/fulfillment-execution",
+		"type": "com.warehouse.wes.fulfillment-execution.task.PickShortReported", "subject": "task-1",
+		"time": "2026-08-21T22:00:00Z", "datacontenttype": "application/json",
+		"dataschema": "urn:warehouse:fulfillment-execution:events:PickShortReported:v1",
+		"data":       map[string]any{"task_id": "task-1", "sku": sku, "bin": bin, "reason": "INSUFFICIENT", "picked_quantity": 4},
+	})
+	if err != nil {
+		return err
+	}
+	w.counts.delivered = kafkago.Message{Value: value}
 	return w.counts.consumer.Handle(ctx, w.counts.delivered)
 }
 
@@ -192,5 +208,7 @@ func (w *world) registerCountSteps(sc *godog.ScenarioContext) {
 	sc.Step(`^the count cadence sweep runs$`, w.theCadenceSweepRuns)
 	sc.Step(`^the floor counts (\d+) in Bin "([^"]*)"$`, w.theFloorCounts)
 	sc.Step(`^the floor count is delivered again$`, w.theFloorCountIsDeliveredAgain)
+	sc.Step(`^a short pick of SKU "([^"]*)" is reported for Bin "([^"]*)"$`, w.aShortPickIsReported)
+	sc.Step(`^the short pick is delivered again$`, w.theFloorCountIsDeliveredAgain)
 	sc.Step(`^Bin "([^"]*)" is at site "([^"]*)"$`, w.binIsAtSite)
 }

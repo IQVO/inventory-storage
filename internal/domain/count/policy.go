@@ -33,6 +33,8 @@ type Policy struct {
 	// ObservationRecount raises a task when an observation differs from the
 	// ledger.
 	ObservationRecount bool
+	// ShortPickRecount raises a task when a pick from a bin is reported short.
+	ShortPickRecount bool
 	// CadenceIntervalHours raises a task for an occupied bin not counted for
 	// this long; 0 is off.
 	CadenceIntervalHours int
@@ -64,7 +66,7 @@ func (p Policy) Validate() error {
 
 // Automatic reports whether any trigger is on.
 func (p Policy) Automatic() bool {
-	return p.LowAfterPickThreshold != nil || p.OverageRecount || p.ObservationRecount || p.CadenceIntervalHours > 0
+	return p.LowAfterPickThreshold != nil || p.OverageRecount || p.ObservationRecount || p.ShortPickRecount || p.CadenceIntervalHours > 0
 }
 
 // LowAfterPick reports whether a pick that left onHand raises a task.

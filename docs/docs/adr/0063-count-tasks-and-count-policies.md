@@ -55,5 +55,7 @@ that a bin should be counted.
 - Three new tables (migration `0046`). A pick at a known site and every cycle
   count read the count tables inside their transaction.
 - No MCP tool: the server is at its charter budget of 8 tools.
-- Not built: a cancel route and `CountTaskCancelled`, `RECOUNT_NEEDED`, the
-  `PickShortReported` trigger, velocity classes.
+- Not built: a cancel route and `CountTaskCancelled`, `RECOUNT_NEEDED`
+  (added by [ADR 0066](./0066-booking-a-floor-count.md)), the
+  `PickShortReported` trigger (added by
+  [ADR 0067](./0067-short-pick-count-trigger.md)), velocity classes.
