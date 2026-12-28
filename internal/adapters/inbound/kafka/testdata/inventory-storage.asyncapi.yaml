@@ -381,7 +381,10 @@ channels:
       `source=/warehouse/fulfillment-execution`. Only
       `com.warehouse.wes.fulfillment-execution.task.TaskCompleted` is acted on
       (task_type `PICK`, ADR 0035/0036, and `RELOCATE`, ADR 0039);
-      `TaskCPTMissed`, `PackageManifested` and the `Transfer*` facts share the
+      `com.warehouse.wes.fulfillment-execution.task.PickShortReported` is acted
+      on too when `COUNT_SHORTFALL_MODE=exact` (ADR 0067): where the bin's site
+      policy has `shortPickRecount` it raises a count task, and never moves
+      stock. `TaskCPTMissed`, `PackageManifested` and the `Transfer*` facts share the
       topic and are committed past untouched. The consumer always runs (ADR 0042), under the stable group
       `TASK_COMPLETED_CONSUMER_GROUP` (mandatory, as are `DATABASE_URL` and
       `KAFKA_BROKERS`; chart default `inventory-storage-confirm-pick`).
@@ -475,7 +478,9 @@ channels:
         - name: fulfillment-execution
           description: Consumed from the fulfillment-execution bounded context.
       message:
-        $ref: "#/components/messages/FulfillmentTaskCompleted"
+        oneOf:
+          - $ref: "#/components/messages/FulfillmentTaskCompleted"
+          - $ref: "#/components/messages/FulfillmentPickShortReported"
 
   warehouse.inbound-receiving.events:
     description: >
@@ -1577,6 +1582,43 @@ components:
               effective_to: "2026-10-06T21:01:00Z"
               reason: superseded
               version: 4
+
+    FulfillmentPickShortReported:
+      name: FulfillmentPickShortReported
+      title: Pick Short Reported (from fulfillment-execution, consumed)
+      summary: A PICK task could not be picked in full; this service may raise a count task for the bin.
+      description: >
+        CONSUMED, not produced (ADR 0067). Pinned by fulfillment-execution's
+        `apis/asyncapi.yaml`. This service reads only `task_id` (for the log),
+        `bin` and `sku`; every other field (`reason`, `picked_quantity`,
+        `requested_quantity`, `order_ref`, `line_no`, `site_id`,
+        `work_unit_id`) is ignored. A blank or missing `bin` or `sku` is
+        dead-lettered. The CloudEvents `id` is claimed in `processed_events`
+        under consumer `pick-short-count` with the task it raises.
+      contentType: application/cloudevents+json
+      tags:
+        - name: fulfillment-execution
+          description: Consumed from fulfillment-execution.
+      payload:
+        $ref: "#/components/schemas/FulfillmentPickShortReportedEvent"
+      examples:
+        - name: pickShortReported
+          summary: Four of six eaches were in the bin.
+          payload:
+            specversion: "1.0"
+            id: 6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a80
+            source: /warehouse/fulfillment-execution
+            type: com.warehouse.wes.fulfillment-execution.task.PickShortReported
+            subject: t1
+            time: "2026-12-26T08:10:00Z"
+            datacontenttype: application/json
+            dataschema: urn:warehouse:fulfillment-execution:events:PickShortReported:v1
+            data:
+              task_id: t1
+              sku: SKU-1
+              bin: WH1-PCK-A01-01-01-A
+              reason: INSUFFICIENT
+              picked_quantity: 4
 
     FulfillmentTaskCompleted:
       name: FulfillmentTaskCompleted
@@ -3181,6 +3223,49 @@ components:
               minimum: 1
               description: product-master's Product.version; applied only when greater than the stored version.
 
+    FulfillmentPickShortReportedEvent:
+      type: object
+      description: >
+        CloudEvents 1.0 envelope of fulfillment-execution's PickShortReported v1
+        as consumed here. Only the fields this service reads are listed under
+        `data`; the producer sends more.
+      required: [specversion, id, source, type, subject, time, datacontenttype, data]
+      properties:
+        specversion:
+          type: string
+          enum: ["1.0"]
+        id:
+          type: string
+          description: CloudEvents id; the dedupe key (consumer `pick-short-count`).
+        source:
+          type: string
+          enum: ["/warehouse/fulfillment-execution"]
+        type:
+          type: string
+          const: "com.warehouse.wes.fulfillment-execution.task.PickShortReported"
+        subject:
+          type: string
+          description: The task id (also the Kafka key).
+        time:
+          type: string
+          format: date-time
+        datacontenttype:
+          type: string
+          enum: ["application/json"]
+        dataschema:
+          type: string
+          description: urn:warehouse:fulfillment-execution:events:PickShortReported:v1
+        data:
+          type: object
+          required: [task_id, sku, bin]
+          properties:
+            task_id:
+              type: string
+            sku:
+              type: string
+            bin:
+              type: string
+
     FulfillmentTaskCompletedEvent:
       type: object
       description: >
@@ -4020,7 +4105,7 @@ components:
                 reason:
                   type: string
                   description: Why it was raised.
-                  enum: [MANUAL, LOW_AFTER_PICK, OVERAGE, CADENCE, OBSERVATION]
+                  enum: [MANUAL, LOW_AFTER_PICK, OVERAGE, CADENCE, OBSERVATION, SHORT_PICK]
                 due_at:
                   type: string
                   description: When it is due.
