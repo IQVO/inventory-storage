@@ -76,8 +76,8 @@ not a preference:
   events, use cases.
 - `rest-api.md` — REST endpoint table, CORS policy, `demandRef`-scoped reads.
 - `analytics-data-product.md` — ADR-0011 analytics read side and report.
-- `integration-events.md` — Kafka contract, `type` strings, topics, the one
-  consumed topic (see also `apis/asyncapi.yaml`).
+- `integration-events.md` — Kafka contract, `type` strings, topics, the
+  consumed topics (see also `apis/asyncapi.yaml`).
 - `frontend-mfe.md` — `web/` Module Federation remote.
 - `architecture.md`, `go-standards.md` — layer map, ADR index, env vars, DoD.
 
