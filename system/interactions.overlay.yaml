@@ -831,6 +831,7 @@ interactions:
         - { kind: api, via: rest, ref: runCycleCount, actor: human:inventory-controller }
         - { kind: api, via: rest, ref: confirmPick, actor: human:inventory-operator }
         - { kind: event, ref: com.warehouse.wes.fulfillment-execution.task.TaskCompleted, actor: system }
+        - { kind: event, ref: com.warehouse.wes.fulfillment-execution.task.PickShortReported, actor: system }
       purpose: "Announce that a bin is to be counted, raised by hand or by a site policy trigger (also the cadence sweep; no consumer yet)."
       criticality: best-effort
       onFailure: outbox-retry

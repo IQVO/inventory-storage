@@ -133,6 +133,9 @@ type TaskCompletedConsumer struct {
 	// Count books COUNT completions (ADR 0066). Optional: nil (the default,
 	// COUNT_BOOKING_MODE=off) leaves them to Confirm, which ignores them.
 	Count CountTaskHandler
+	// ShortPick raises count tasks from PickShortReported (ADR 0067).
+	// Optional: nil (COUNT_SHORTFALL_MODE=unit) skips the type.
+	ShortPick PickShortHandler
 	// DeadLetter receives poison and exhausted messages. Required.
 	DeadLetter DeadLetterWriter
 	Logger     *slog.Logger
@@ -241,6 +244,9 @@ func (c *TaskCompletedConsumer) Handle(ctx context.Context, msg kafkago.Message)
 		consumespan.Skipped(ctx)
 		c.logNotCloudEvent(ctx, msg, err)
 		return nil
+	}
+	if e.Type() == typePickShortReported && c.ShortPick != nil {
+		return c.handlePickShort(ctx, e)
 	}
 	if e.Type() != typeTaskCompleted {
 		return nil

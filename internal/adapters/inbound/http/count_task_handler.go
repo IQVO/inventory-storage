@@ -20,6 +20,7 @@ type countPolicyBody struct {
 	LowAfterPickThreshold *int   `json:"lowAfterPickThreshold,omitempty"`
 	OverageRecount        bool   `json:"overageRecount"`
 	ObservationRecount    bool   `json:"observationRecount"`
+	ShortPickRecount      bool   `json:"shortPickRecount"`
 	CadenceIntervalHours  int    `json:"cadenceIntervalHours"`
 	DueWithinMinutes      *int   `json:"dueWithinMinutes,omitempty"`
 	Blind                 *bool  `json:"blind,omitempty"`
@@ -66,7 +67,7 @@ func toCountPolicyBody(p count.Policy) countPolicyBody {
 	due, blind := p.DueWithinMinutes, p.Blind
 	return countPolicyBody{
 		SiteID: p.SiteID.String(), LowAfterPickThreshold: p.LowAfterPickThreshold, OverageRecount: p.OverageRecount,
-		ObservationRecount: p.ObservationRecount, CadenceIntervalHours: p.CadenceIntervalHours, DueWithinMinutes: &due, Blind: &blind,
+		ObservationRecount: p.ObservationRecount, ShortPickRecount: p.ShortPickRecount, CadenceIntervalHours: p.CadenceIntervalHours, DueWithinMinutes: &due, Blind: &blind,
 	}
 }
 
@@ -111,6 +112,7 @@ func (s *Server) handlePutCountPolicy(w http.ResponseWriter, r *http.Request) {
 	p := count.DefaultPolicy(site)
 	p.LowAfterPickThreshold, p.OverageRecount = req.LowAfterPickThreshold, req.OverageRecount
 	p.ObservationRecount, p.CadenceIntervalHours = req.ObservationRecount, req.CadenceIntervalHours
+	p.ShortPickRecount = req.ShortPickRecount
 	if req.DueWithinMinutes != nil {
 		p.DueWithinMinutes = *req.DueWithinMinutes
 	}

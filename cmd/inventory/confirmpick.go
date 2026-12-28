@@ -91,9 +91,14 @@ func buildTaskCompletedConsumer(
 	if cfg.countBooking {
 		consumer.Count = newApplyCountTask(set, clock, processed)
 	}
+	// Short picks (ADR 0067): an automatic count trigger, so only with exact
+	// shortfalls; the site policy then decides.
+	if cfg.exactShortfall {
+		consumer.ShortPick = &usecases.ApplyPickShort{Tasks: set.countProgramme(clock), ProcessedEvents: processed, UnitOfWork: set.uow}
+	}
 	group := cfg.taskCompletedConsumerGroup
 	logger.Info("task-completed confirm-pick consumer configured",
-		"task_types", "PICK,RELOCATE,REPLENISH", "count_booking", cfg.countBooking, "topic", inboundkafka.FulfillmentTopic, "dlq_topic", inboundkafka.FulfillmentTopic+".dlq",
+		"task_types", "PICK,RELOCATE,REPLENISH", "count_booking", cfg.countBooking, "short_pick_trigger", cfg.exactShortfall, "topic", inboundkafka.FulfillmentTopic, "dlq_topic", inboundkafka.FulfillmentTopic+".dlq",
 		"consumer_group", group)
 
 	runDone := make(chan struct{})

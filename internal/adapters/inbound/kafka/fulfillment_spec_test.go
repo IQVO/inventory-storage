@@ -1,9 +1,14 @@
 package kafka
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"log/slog"
+	"strings"
 	"testing"
+
+	"github.com/claudioed/inventory-storage/internal/application/usecases"
 )
 
 // Pinned-contract tests for the fulfillment-execution edge. The pinned copy
@@ -96,5 +101,43 @@ func TestFulfillmentPinToleranceAndPoisonPolicy(t *testing.T) {
 	cp := &TaskCompletedConsumer{Confirm: &fakeConfirmer{}, Logger: slog.Default()}
 	if err := cp.Handle(t.Context(), pinnedKafkaMessage(t, FulfillmentTopic, poison)); !errors.Is(err, errPoison) {
 		t.Fatalf("undecodable TaskCompleted must be poison, got %v", err)
+	}
+}
+
+type fakeShortPicker struct{ got []usecases.PickShort }
+
+func (f *fakeShortPicker) Execute(_ context.Context, in usecases.PickShort) (usecases.PickShortOutcome, error) {
+	f.got = append(f.got, in)
+	return usecases.ShortRaised, nil
+}
+
+// E5: the producer's PickShortReported is on our topic, its examples reach the
+// short-pick handler with the envelope id, bin and SKU, and the fields we read
+// stay required (ADR 0067).
+func TestFulfillmentPinPickShortReported(t *testing.T) {
+	doc := loadPinnedSpec(t, fulfillmentPinnedSpec)
+	key, ok := pinnedChannelTypes(t, doc, FulfillmentTopic)[typePickShortReported]
+	if !ok {
+		t.Fatalf("pinned fulfillment spec no longer documents %s on %s", typePickShortReported, FulfillmentTopic)
+	}
+	requirePinnedMessageContentType(t, doc, key)
+	for _, payload := range pinnedExamples(t, doc, FulfillmentTopic, typePickShortReported) {
+		requirePinnedEnvelope(t, payload)
+		fake := &fakeShortPicker{}
+		c := &TaskCompletedConsumer{Confirm: &fakeConfirmer{}, ShortPick: fake, Logger: slog.Default()}
+		if err := c.Handle(t.Context(), pinnedKafkaMessage(t, FulfillmentTopic, payload)); err != nil {
+			t.Fatalf("handle spec example %v: %v", payload["id"], err)
+		}
+		data := payload["data"].(map[string]any)
+		want := usecases.PickShort{EventID: payload["id"].(string), Bin: data["bin"].(string), SKU: data["sku"].(string)}
+		if len(fake.got) != 1 || fake.got[0] != want {
+			t.Fatalf("example %v: handled %+v, want %+v", payload["id"], fake.got, want)
+		}
+	}
+	schema := fmt.Sprint(pinnedMessageSchema(t, doc, key))
+	for _, field := range []string{"task_id", "sku", "bin"} {
+		if !strings.Contains(schema, field) {
+			t.Errorf("pinned PickShortReported schema lost %q", field)
+		}
 	}
 }

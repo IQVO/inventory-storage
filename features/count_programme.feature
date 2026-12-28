@@ -117,3 +117,29 @@ Feature: Count programme (ADR 0063)
     And the count cadence sweep runs
     And the count cadence sweep runs
     Then Bin "WH1-STOR-AMB-A01-01-01-A" has 1 OPEN count task for "CADENCE"
+
+  Scenario: A short pick raises one count task, once per event
+    Given the count programme may run automatic triggers
+    When I set the count policy of site "WH1" to:
+      """
+      {"shortPickRecount": true}
+      """
+    And a short pick of SKU "SKU-1" is reported for Bin "WH1-STOR-AMB-A01-01-01-A"
+    Then Bin "WH1-STOR-AMB-A01-01-01-A" has 1 OPEN count task for "SHORT_PICK"
+    And Bin "WH1-STOR-AMB-A01-01-01-A" holds 10 located and 0 unlocated eaches
+    When the short pick is delivered again
+    Then 1 "CountTaskRaised" event was published
+
+  Scenario: A short pick raises nothing without the trigger
+    Given the count programme may run automatic triggers
+    When a short pick of SKU "SKU-1" is reported for Bin "WH1-STOR-AMB-A01-01-01-A"
+    Then Bin "WH1-STOR-AMB-A01-01-01-A" has 0 OPEN count tasks
+    And 0 "CountTaskRaised" events were published
+
+  Scenario: The short-pick trigger is refused while shortfalls are booked per unit
+    When I set the count policy of site "WH1" to:
+      """
+      {"shortPickRecount": true}
+      """
+    Then the response status is 409
+    And the problem detail type is "count-shortfall-mode-unit"

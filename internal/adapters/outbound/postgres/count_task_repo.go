@@ -195,23 +195,24 @@ type CountPolicyRepo struct{ pool *pgxpool.Pool }
 
 func NewCountPolicyRepo(pool *pgxpool.Pool) *CountPolicyRepo { return &CountPolicyRepo{pool: pool} }
 
-const countPolicyColumns = `site_id, low_after_pick_threshold, overage_recount, observation_recount, cadence_interval_hours, due_within_minutes, blind`
+const countPolicyColumns = `site_id, low_after_pick_threshold, overage_recount, observation_recount, cadence_interval_hours, due_within_minutes, blind, short_pick_recount`
 
 func (r *CountPolicyRepo) Save(ctx context.Context, p count.Policy) error {
 	_, err := querierFrom(ctx, r.pool).Exec(ctx, `
-		INSERT INTO count_policies (`+countPolicyColumns+`) VALUES ($1, $2, $3, $4, $5, $6, $7)
+		INSERT INTO count_policies (`+countPolicyColumns+`) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 		ON CONFLICT (site_id) DO UPDATE SET
 			low_after_pick_threshold = EXCLUDED.low_after_pick_threshold, overage_recount = EXCLUDED.overage_recount,
 			observation_recount = EXCLUDED.observation_recount, cadence_interval_hours = EXCLUDED.cadence_interval_hours,
-			due_within_minutes = EXCLUDED.due_within_minutes, blind = EXCLUDED.blind, updated_at = now()
-	`, p.SiteID.String(), p.LowAfterPickThreshold, p.OverageRecount, p.ObservationRecount, p.CadenceIntervalHours, p.DueWithinMinutes, p.Blind)
+			due_within_minutes = EXCLUDED.due_within_minutes, blind = EXCLUDED.blind,
+			short_pick_recount = EXCLUDED.short_pick_recount, updated_at = now()
+	`, p.SiteID.String(), p.LowAfterPickThreshold, p.OverageRecount, p.ObservationRecount, p.CadenceIntervalHours, p.DueWithinMinutes, p.Blind, p.ShortPickRecount)
 	return err
 }
 
 func scanCountPolicy(row rowScanner) (count.Policy, error) {
 	var p count.Policy
 	var site string
-	err := row.Scan(&site, &p.LowAfterPickThreshold, &p.OverageRecount, &p.ObservationRecount, &p.CadenceIntervalHours, &p.DueWithinMinutes, &p.Blind)
+	err := row.Scan(&site, &p.LowAfterPickThreshold, &p.OverageRecount, &p.ObservationRecount, &p.CadenceIntervalHours, &p.DueWithinMinutes, &p.Blind, &p.ShortPickRecount)
 	p.SiteID = shared.SiteID(site)
 	return p, err
 }

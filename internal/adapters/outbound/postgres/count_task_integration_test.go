@@ -149,6 +149,7 @@ func TestCountPolicies_UpsertAndCadenceList(t *testing.T) {
 		t.Fatal(list, err)
 	}
 	p.LowAfterPickThreshold, p.CadenceIntervalHours, p.ObservationRecount = nil, 24, true
+	p.ShortPickRecount = true
 	if err := repo.Save(ctx, p); err != nil {
 		t.Fatal(err)
 	}
