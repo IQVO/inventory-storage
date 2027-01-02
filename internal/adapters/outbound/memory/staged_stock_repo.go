@@ -14,7 +14,12 @@ import (
 // here (the Postgres repo serialises them on the row).
 type StagedStockRepo struct {
 	mu   sync.Mutex
-	rows map[stagedKey]int
+	rows map[stagedKey]stagedRow
+}
+
+type stagedRow struct {
+	quantity int
+	lots     []stock.StagedLot
 }
 
 type stagedKey struct {
@@ -23,18 +28,19 @@ type stagedKey struct {
 }
 
 func NewStagedStockRepo() *StagedStockRepo {
-	return &StagedStockRepo{rows: make(map[stagedKey]int)}
+	return &StagedStockRepo{rows: make(map[stagedKey]stagedRow)}
 }
 
 func (r *StagedStockRepo) Lock(_ context.Context, sku shared.SKU, owner shared.OwnerRef) (*stock.StagedStock, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return stock.RehydrateStagedStock(sku, owner, r.rows[stagedKey{sku, owner}])
+	row := r.rows[stagedKey{sku, owner}]
+	return stock.RehydrateStagedStock(sku, owner, row.quantity, row.lots...)
 }
 
 func (r *StagedStockRepo) Save(_ context.Context, s *stock.StagedStock) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.rows[stagedKey{s.SKU(), s.OwnerRef()}] = s.Quantity()
+	r.rows[stagedKey{s.SKU(), s.OwnerRef()}] = stagedRow{quantity: s.Quantity(), lots: s.Lots()}
 	return nil
 }

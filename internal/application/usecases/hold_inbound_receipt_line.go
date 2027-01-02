@@ -39,6 +39,8 @@ type InboundReceiptHold struct {
 	// Reason is QC_PENDING or SUSPECT.
 	Reason   string
 	OwnerRef string
+	// Dates is the lot and dates of the held units, when receiving knows them.
+	Dates stock.ReceivedDates
 }
 
 // HoldInboundReceiptLine books a receiving hold (ADR 0058): Good units of a
@@ -66,6 +68,8 @@ type HoldInboundReceiptLine struct {
 	Staged ports.StagedStockRepo
 	Events ports.EventPublisher
 	Clock  ports.Clock
+	// ShelfLife reads the held units' date as the receipt read it. Optional.
+	ShelfLife ports.ShelfLifeRuleRepo
 }
 
 // Execute validates h and books it. It returns an error wrapping
@@ -88,7 +92,7 @@ func (uc *HoldInboundReceiptLine) Execute(ctx context.Context, h InboundReceiptH
 			return err
 		}
 		outcome = LineHeld
-		held, err = uc.hold(ctx, source, reason)
+		held, err = uc.hold(ctx, source, reason, h.Dates)
 		return err
 	})
 	if err != nil {
@@ -102,17 +106,21 @@ func (uc *HoldInboundReceiptLine) Execute(ctx context.Context, h InboundReceiptH
 
 // hold moves what is still staged into the HeldUnit and raises the shortfall
 // fact for the rest. It returns the units held.
-func (uc *HoldInboundReceiptLine) hold(ctx context.Context, source stock.HeldSource, reason stock.HoldReason) (int, error) {
+func (uc *HoldInboundReceiptLine) hold(ctx context.Context, source stock.HeldSource, reason stock.HoldReason, dates stock.ReceivedDates) (int, error) {
 	requested := source.Quantity.Int()
 	if uc.Staged == nil {
 		_, err := uc.Hold.Execute(ctx, source, reason)
 		return requested, err
 	}
+	lotDate, err := receivedLotDate(ctx, uc.ShelfLife, source.SKU, dates)
+	if err != nil {
+		return 0, err
+	}
 	row, err := uc.Staged.Lock(ctx, source.SKU, source.OwnerRef)
 	if err != nil {
 		return 0, err
 	}
-	moved, shortfall, err := row.Hold(requested)
+	moved, shortfall, err := row.HoldLot(requested, lotDate)
 	if err != nil {
 		return 0, err
 	}

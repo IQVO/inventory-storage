@@ -47,6 +47,12 @@ func buildProductMasterConsumer(
 		Linker:          set.containerLinker(system.Clock{}),
 		UnitOfWork:      set.uow,
 	}
+	// ProductShelfLifeDeclared feeds the local shelf-life rules (ADR 0069).
+	consumer.ShelfLife = &usecases.ApplyShelfLifeRule{
+		Rules:           set.shelfLife,
+		ProcessedEvents: postgres.NewProcessedEventRepo(set.pool),
+		UnitOfWork:      set.uow,
+	}
 	logger.Info("product-master classification consumer configured",
 		"topic", inboundkafka.ProductMasterTopic, "consumer_group", cfg.productMasterConsumerGroup)
 

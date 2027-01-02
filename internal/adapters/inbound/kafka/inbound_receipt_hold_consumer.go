@@ -37,6 +37,7 @@ type receiptLineHeldData struct {
 	Quantity  int    `json:"quantity"`
 	Reason    string `json:"reason"`
 	OwnerRef  string `json:"owner_ref"`
+	receivedDatesData
 }
 
 // handleHold books one ReceiptLineHeld as held stock.
@@ -51,9 +52,11 @@ func (c *InboundReceiptConsumer) handleHold(ctx context.Context, msg kafkago.Mes
 			"id", sanitizeLog(e.ID()), "partition", msg.Partition, "offset", msg.Offset, "error", sanitizeErr(err))
 		return nil
 	}
+	c.warnUnusableDates(ctx, e.ID(), data.dates())
 	outcome, err := c.Hold.Execute(ctx, usecases.InboundReceiptHold{
 		EventID: e.ID(), ReceiptID: data.ReceiptID, ASNNumber: data.ASNNumber, LineNo: data.LineNo,
 		SKU: data.SKU, Quantity: data.Quantity, Reason: data.Reason, OwnerRef: data.OwnerRef,
+		Dates: data.dates(),
 	})
 	if err != nil {
 		if errors.Is(err, usecases.ErrMalformedInboundReceiptHold) {

@@ -87,6 +87,8 @@ type adapterSet struct {
 	// what is still staged. stagedMetrics counts stow overdraws; set by run().
 	staged        ports.StagedStockRepo
 	stagedMetrics ports.StagedStockMetrics
+	// shelfLife is the local copy of the shelf-life rules (ADR 0069).
+	shelfLife ports.ShelfLifeRuleRepo
 	// demandGuard serialises the commits of one demand's reservations
 	// (ADR 0059).
 	demandGuard ports.DemandGuard
@@ -108,7 +110,7 @@ func (a adapterSet) stagedDraw() *usecases.StagedDraw {
 func (a adapterSet) holdInboundReceiptLine(clock ports.Clock, processed ports.ProcessedEventRepo) *usecases.HoldInboundReceiptLine {
 	return &usecases.HoldInboundReceiptLine{
 		Hold: a.holdStock(clock), ProcessedEvents: processed, UnitOfWork: a.uow, HeldMetrics: a.heldMetrics,
-		Staged: a.staged, Events: a.publisher, Clock: clock,
+		Staged: a.staged, Events: a.publisher, Clock: clock, ShelfLife: a.shelfLife,
 	}
 }
 
@@ -200,6 +202,7 @@ func postgresRepos(pool *pgxpool.Pool) adapterSet {
 		countTasks:          postgres.NewCountTaskRepo(pool),
 		countPolicies:       postgres.NewCountPolicyRepo(pool),
 		staged:              postgres.NewStagedStockRepo(pool),
+		shelfLife:           postgres.NewShelfLifeRuleRepo(pool),
 		demandGuard:         postgres.NewDemandGuard(),
 		// UnitOfWork brackets every use case's Save(s) + Publish(es) in
 		// one Postgres transaction (ADR 0017).

@@ -92,6 +92,9 @@ type ProductMasterConsumer struct {
 	// Packaging projects pack levels into the local PackagingView (contract
 	// R8). Optional: nil commits those events past untouched.
 	Packaging PackLevelApplier
+	// ShelfLife keeps the local shelf-life rules (ADR 0069). Optional: nil
+	// commits those events past untouched.
+	ShelfLife ShelfLifeRuleApplier
 	Logger    *slog.Logger
 	// Backoff is the wait before retry attempt n; nil means retryBackoff.
 	Backoff func(attempt int) time.Duration
@@ -148,6 +151,8 @@ func (c *ProductMasterConsumer) Handle(ctx context.Context, msg kafkago.Message)
 		return c.handlePackDeclared(ctx, msg, e)
 	case typeProductPackLevelRetired:
 		return c.handlePackRetired(ctx, msg, e)
+	case typeProductShelfLifeDeclared:
+		return c.handleShelfLife(ctx, msg, e)
 	}
 	return nil
 }
