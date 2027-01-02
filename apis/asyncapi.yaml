@@ -382,9 +382,10 @@ channels:
       `com.warehouse.wes.fulfillment-execution.task.TaskCompleted` is acted on
       (task_type `PICK`, ADR 0035/0036, and `RELOCATE`, ADR 0039);
       `com.warehouse.wes.fulfillment-execution.task.PickShortReported` is acted
-      on too when `COUNT_SHORTFALL_MODE=exact` (ADR 0067): where the bin's site
-      policy has `shortPickRecount` it raises a count task, and never moves
-      stock. `TaskCPTMissed`, `PackageManifested` and the `Transfer*` facts share the
+      on too (ADR 0068): the eaches it reports picked leave the ledger and the
+      rest stays reserved. With `COUNT_SHORTFALL_MODE=exact`, where the bin's
+      site policy has `shortPickRecount`, it then raises a count task (ADR
+      0067). `TaskCPTMissed`, `PackageManifested` and the `Transfer*` facts share the
       topic and are committed past untouched. The consumer always runs (ADR 0042), under the stable group
       `TASK_COMPLETED_CONSUMER_GROUP` (mandatory, as are `DATABASE_URL` and
       `KAFKA_BROKERS`; chart default `inventory-storage-confirm-pick`).
@@ -1586,15 +1587,17 @@ components:
     FulfillmentPickShortReported:
       name: FulfillmentPickShortReported
       title: Pick Short Reported (from fulfillment-execution, consumed)
-      summary: A PICK task could not be picked in full; this service may raise a count task for the bin.
+      summary: A PICK task could not be picked in full; this service books the eaches picked and may raise a count task for the bin.
       description: >
-        CONSUMED, not produced (ADR 0067). Pinned by fulfillment-execution's
-        `apis/asyncapi.yaml`. This service reads only `task_id` (for the log),
-        `bin` and `sku`; every other field (`reason`, `picked_quantity`,
-        `requested_quantity`, `order_ref`, `line_no`, `site_id`,
-        `work_unit_id`) is ignored. A blank or missing `bin` or `sku` is
-        dead-lettered. The CloudEvents `id` is claimed in `processed_events`
-        under consumer `pick-short-count` with the task it raises.
+        CONSUMED, not produced (ADR 0067, ADR 0068). Pinned by
+        fulfillment-execution's `apis/asyncapi.yaml`. This service reads
+        `task_id` (for the log), `bin`, `sku`, `picked_quantity`, `order_ref`
+        and `line_no`; every other field (`reason`, `requested_quantity`,
+        `site_id`, `work_unit_id`) is ignored. A blank or missing `bin` or
+        `sku`, a missing or negative `picked_quantity` or an impossible
+        `line_no` is dead-lettered. Without `order_ref` nothing is booked. The
+        CloudEvents `id` is claimed in `processed_events` under consumer
+        `pick-short-count` with the booking and the task it raises.
       contentType: application/cloudevents+json
       tags:
         - name: fulfillment-execution
@@ -3257,7 +3260,7 @@ components:
           description: urn:warehouse:fulfillment-execution:events:PickShortReported:v1
         data:
           type: object
-          required: [task_id, sku, bin]
+          required: [task_id, sku, bin, picked_quantity]
           properties:
             task_id:
               type: string
@@ -3265,6 +3268,14 @@ components:
               type: string
             bin:
               type: string
+            picked_quantity:
+              type: integer
+              minimum: 0
+            order_ref:
+              type: string
+            line_no:
+              type: integer
+              minimum: 1
 
     FulfillmentTaskCompletedEvent:
       type: object

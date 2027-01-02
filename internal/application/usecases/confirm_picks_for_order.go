@@ -121,7 +121,8 @@ type reservationConfirmer interface {
 // without a line a task cannot be mapped to one reservation; earlier picks
 // only record progress, because confirming then would mark unpicked lines as
 // picked with no undo, whereas confirming late is safe (the reservation keeps
-// the stock unavailable meanwhile). Short picks are not modelled.
+// the stock unavailable meanwhile). A short pick publishes no TaskCompleted;
+// ApplyPickShort books it (ADR 0068).
 //
 // The CloudEvents id claim, the counter increment and every ConfirmPick write
 // (stock, bin, reservation, outbox rows) run in ONE UnitOfWork, so a failure

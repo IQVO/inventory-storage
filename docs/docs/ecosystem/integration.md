@@ -115,7 +115,8 @@ none, it falls back to counting the order's picks (`order_pick_progress`) and
 confirming every ACTIVE reservation of the order when the **last** one completes
 (ADR 0035); a redelivery changes
 nothing, an expired reservation is skipped and counted
-(`inventory.pick_confirmations`), and short picks are not modelled. Poison and
+(`inventory.pick_confirmations`), and a short pick (`PickShortReported`)
+books only the eaches picked (ADR 0068). Poison and
 exhausted messages go to `warehouse.fulfillment.events.dlq`. See
 [ADR 0035](/docs/adr/0035).
 

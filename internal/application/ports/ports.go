@@ -74,8 +74,8 @@ type AllocationReassigner interface {
 	// FindActiveByStockUnit returns the ACTIVE reservations with an
 	// allocation on stockUnitID, newest first (created_at, id descending).
 	FindActiveByStockUnit(ctx context.Context, stockUnitID string) ([]*reservation.Reservation, error)
-	// SaveAllocations replaces r's allocation rows, version-guarded like
-	// ReservationRepo.Save.
+	// SaveAllocations replaces r's allocation rows and stores its quantity
+	// and status (ADR 0068), version-guarded like ReservationRepo.Save.
 	SaveAllocations(ctx context.Context, r *reservation.Reservation) error
 }
 

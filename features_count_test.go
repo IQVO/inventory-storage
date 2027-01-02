@@ -14,6 +14,7 @@ import (
 	inboundhttp "github.com/claudioed/inventory-storage/internal/adapters/inbound/http"
 	inboundkafka "github.com/claudioed/inventory-storage/internal/adapters/inbound/kafka"
 	"github.com/claudioed/inventory-storage/internal/adapters/outbound/memory"
+	"github.com/claudioed/inventory-storage/internal/application/ports"
 	"github.com/claudioed/inventory-storage/internal/application/usecases"
 	"github.com/claudioed/inventory-storage/internal/domain/shared"
 )
@@ -43,7 +44,11 @@ func (w *world) wireCounts(s *inboundhttp.Server) {
 	}
 	consumer := &inboundkafka.TaskCompletedConsumer{Logger: slog.Default(), Count: &usecases.ApplyCountTask{
 		Count: s.RunCycleCount, Tasks: uc, ProcessedEvents: memory.NewProcessedEventRepo(),
-	}, ShortPick: &usecases.ApplyPickShort{Tasks: uc, ProcessedEvents: memory.NewProcessedEventRepo()}}
+	}, ShortPick: &usecases.ApplyPickShort{Tasks: uc, ProcessedEvents: memory.NewProcessedEventRepo(), Book: &usecases.BookShortPick{
+		Stock: w.stock, Locations: w.locations, Reservations: s.ConfirmPick.Reservations,
+		Allocations: s.ConfirmPick.Reservations.(ports.AllocationReassigner),
+		Events:      w.publisher, Clock: w.clock, Levels: s.ConfirmPick.Levels,
+	}}}
 	w.counts = countWorld{uc: uc, consumer: consumer, exact: func() {
 		uc.ExactShortfall, s.RunCycleCount.ExactShortfall = true, true
 	}}
@@ -87,12 +92,24 @@ func (w *world) theFloorCountIsDeliveredAgain(ctx context.Context) error {
 
 // aShortPickIsReported delivers fulfillment-execution's PickShortReported.
 func (w *world) aShortPickIsReported(ctx context.Context, sku, bin string) error {
+	return w.deliverShortPick(ctx, map[string]any{"task_id": "task-1", "sku": sku, "bin": bin, "reason": "INSUFFICIENT", "picked_quantity": 4})
+}
+
+// aShortPickOfOrderIsReported is a report that names its order, so the units
+// picked can be booked (ADR 0068).
+func (w *world) aShortPickOfOrderIsReported(ctx context.Context, picked int, sku, order, bin string) error {
+	return w.deliverShortPick(ctx, map[string]any{
+		"task_id": "task-1", "sku": sku, "bin": bin, "reason": "INSUFFICIENT", "picked_quantity": picked, "order_ref": order,
+	})
+}
+
+func (w *world) deliverShortPick(ctx context.Context, data map[string]any) error {
 	value, err := json.Marshal(map[string]any{
 		"specversion": "1.0", "id": "ce-short-1", "source": "/warehouse/fulfillment-execution",
 		"type": "com.warehouse.wes.fulfillment-execution.task.PickShortReported", "subject": "task-1",
 		"time": "2026-08-21T22:00:00Z", "datacontenttype": "application/json",
 		"dataschema": "urn:warehouse:fulfillment-execution:events:PickShortReported:v1",
-		"data":       map[string]any{"task_id": "task-1", "sku": sku, "bin": bin, "reason": "INSUFFICIENT", "picked_quantity": 4},
+		"data":       data,
 	})
 	if err != nil {
 		return err
@@ -209,6 +226,7 @@ func (w *world) registerCountSteps(sc *godog.ScenarioContext) {
 	sc.Step(`^the floor counts (\d+) in Bin "([^"]*)"$`, w.theFloorCounts)
 	sc.Step(`^the floor count is delivered again$`, w.theFloorCountIsDeliveredAgain)
 	sc.Step(`^a short pick of SKU "([^"]*)" is reported for Bin "([^"]*)"$`, w.aShortPickIsReported)
+	sc.Step(`^a short pick with (\d+) picked of SKU "([^"]*)" for order "([^"]*)" is reported for Bin "([^"]*)"$`, w.aShortPickOfOrderIsReported)
 	sc.Step(`^the short pick is delivered again$`, w.theFloorCountIsDeliveredAgain)
 	sc.Step(`^Bin "([^"]*)" is at site "([^"]*)"$`, w.binIsAtSite)
 }

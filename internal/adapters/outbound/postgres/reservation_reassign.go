@@ -48,7 +48,8 @@ func (r *ReservationRepo) SaveAllocations(ctx context.Context, res *reservation.
 	}
 	defer func() { _ = rollback(ctx) }()
 
-	tag, err := tx.Exec(ctx, `UPDATE reservations SET version = version + 1 WHERE id = $1 AND version = $2`, res.ID(), res.Version())
+	tag, err := tx.Exec(ctx, `UPDATE reservations SET version = version + 1, quantity = $3, status = $4 WHERE id = $1 AND version = $2`,
+		res.ID(), res.Version(), res.Quantity().Int(), string(res.Status()))
 	if err != nil {
 		return err
 	}

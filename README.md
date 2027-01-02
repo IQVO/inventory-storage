@@ -608,10 +608,9 @@ no reservations is a successful no-op; a `line_no` that is not an integer in 1..
 dead-lettered. Counter rows older than
 `ORDER_PICK_PROGRESS_RETENTION` (default `720h`) are swept (see Housekeeping).
 
-**Limitation: short picks are not modelled.** A Task carries no SKU or
-quantity, so the whole reserved quantity of a confirmed line is picked. Short
-picks need per-line quantities in work-planning's WorkUnit and
-fulfillment-execution's Task and a business rule for the remainder.
+**Short picks.** A short pick publishes no `TaskCompleted`:
+`PickShortReported` books the eaches picked and the rest stays reserved for
+manual recovery (ADR 0068, which lists what cannot be booked).
 
 A transient failure retries the same message (capped backoff, 5 attempts), then
 dead-letters it to `warehouse.fulfillment.events.dlq`; a malformed payload is
