@@ -314,11 +314,8 @@ The terms that carry the model:
   exactly the picked line's reservation is confirmed ([ADR 0036](/docs/adr/0036));
   the ADR 0035 counting (confirm on the order's **last** pick, never early) stays
   as the fallback for events or reservations without a line.
-- Short picks: a Task carries no SKU or quantity, so a confirmed line's whole
-  reserved quantity is picked. Modelling a short pick needs
-  per-line quantities in work-planning's WorkUnit and fulfillment-execution's
-  Task, and a rule for the remainder — explicit limitation of
-  [ADR 0035](/docs/adr/0035), not yet decided.
+- ~~Short picks are not modelled~~ — resolved by [ADR 0068](/docs/adr/0068):
+  `PickShortReported` books the eaches picked; recovering the rest is manual.
 - ~~Per-line confirmation (order-management sends `line_no`, `Reservation` stores it,
   `TaskCompleted` carries it)?~~ **Decided 2026-10-07: built** ([ADR 0036](/docs/adr/0036));
   the pick counter remains only as the backward-compatible fallback.

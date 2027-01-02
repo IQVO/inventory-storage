@@ -467,8 +467,8 @@ row.
 non-integer `line_no` fails to decode and is dead-lettered the same way); a
 database error is transient and retried (5 attempts, then dead-lettered).
 
-**Limitations:** short picks are not modelled. A Task carries no SKU or quantity,
-so the whole reserved quantity of a confirmed line is picked. The counting
+**Limitations:** a short pick books only the eaches
+picked ([ADR 0068](/docs/adr/0068)), which lists what cannot be booked. The counting
 fallback assumes one PICK task per live reservation (true today: one per order
 line) and keeps ADR 0035's "one pick early" edge (a line revoked or expired while
 its task is still being worked); the per-line path has no such edge.

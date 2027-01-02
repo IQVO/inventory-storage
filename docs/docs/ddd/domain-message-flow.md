@@ -187,5 +187,6 @@ made for (`line_no`, sent by order-management as `lineNo`), so lines 1 and 3 bei
 picked confirms exactly lines 1 and 3 and leaves line 2 `ACTIVE`. Reservations
 created before `line_no` existed, and `TaskCompleted` events from a producer that
 does not send it, keep the older counting (confirm on the order's last pick, never
-early). Short picks are not modelled, because a Task carries no SKU or quantity.
+early). A short pick publishes no `TaskCompleted`: `PickShortReported` books the eaches
+picked and the rest stays reserved ([ADR 0068](/docs/adr/0068)).
 Omitted: the DLQ and the redelivery branch.

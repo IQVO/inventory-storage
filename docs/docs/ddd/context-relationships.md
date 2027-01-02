@@ -144,8 +144,8 @@ Neither `fulfillment-execution` nor
 `order_ref` and `line_no` are additive optional fields of `TaskCompleted` v1 that
 fulfillment-execution publishes (its `internal/adapters/outbound/kafka/publisher.go`); a message without `order_ref` is a no-op, and the
 consumer is
-always on (`TASK_COMPLETED_CONSUMER_GROUP`, ADR 0042). A Task carries no SKU or quantity,
-so **short picks are not modelled**. The
+always on (`TASK_COMPLETED_CONSUMER_GROUP`, ADR 0042). A short pick publishes no `TaskCompleted`: `PickShortReported` books the eaches
+picked and the rest stays reserved ([ADR 0068](/docs/adr/0068)). The
 `e2e-tests` warehouse-day simulator and operators still use the REST route.
 
 ### inventory-storage ← product-master — **Conformist, wired over Kafka**

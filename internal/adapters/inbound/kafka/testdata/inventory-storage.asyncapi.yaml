@@ -3260,7 +3260,7 @@ components:
           description: urn:warehouse:fulfillment-execution:events:PickShortReported:v1
         data:
           type: object
-          required: [task_id, sku, bin]
+          required: [task_id, sku, bin, picked_quantity]
           properties:
             task_id:
               type: string
@@ -3268,6 +3268,14 @@ components:
               type: string
             bin:
               type: string
+            picked_quantity:
+              type: integer
+              minimum: 0
+            order_ref:
+              type: string
+            line_no:
+              type: integer
+              minimum: 1
 
     FulfillmentTaskCompletedEvent:
       type: object
