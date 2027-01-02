@@ -91,14 +91,12 @@ func buildTaskCompletedConsumer(
 	if cfg.countBooking {
 		consumer.Count = newApplyCountTask(set, clock, processed)
 	}
-	// Short picks (ADR 0067): an automatic count trigger, so only with exact
-	// shortfalls; the site policy then decides.
-	if cfg.exactShortfall {
-		consumer.ShortPick = &usecases.ApplyPickShort{Tasks: set.countProgramme(clock), ProcessedEvents: processed, UnitOfWork: set.uow}
-	}
+	// Short picks: the units taken are always booked (ADR 0068); the count
+	// trigger (ADR 0067) still needs exact shortfalls and the site policy.
+	consumer.ShortPick = newApplyPickShort(set, clock, processed, levels)
 	group := cfg.taskCompletedConsumerGroup
 	logger.Info("task-completed confirm-pick consumer configured",
-		"task_types", "PICK,RELOCATE,REPLENISH", "count_booking", cfg.countBooking, "short_pick_trigger", cfg.exactShortfall, "topic", inboundkafka.FulfillmentTopic, "dlq_topic", inboundkafka.FulfillmentTopic+".dlq",
+		"task_types", "PICK,RELOCATE,REPLENISH", "count_booking", cfg.countBooking, "short_pick_trigger", cfg.exactShortfall, "short_pick_booking", true, "topic", inboundkafka.FulfillmentTopic, "dlq_topic", inboundkafka.FulfillmentTopic+".dlq",
 		"consumer_group", group)
 
 	runDone := make(chan struct{})
@@ -118,6 +116,18 @@ func buildTaskCompletedConsumer(
 			}
 		},
 	}, nil
+}
+
+// newApplyPickShort wires the PickShortReported branch of the TaskCompleted
+// consumer (ADR 0067, ADR 0068).
+func newApplyPickShort(set adapterSet, clock ports.Clock, processed ports.ProcessedEventRepo, levels *usecases.BinLevelEmitter) *usecases.ApplyPickShort {
+	return &usecases.ApplyPickShort{
+		Tasks: set.countProgramme(clock), ProcessedEvents: processed, UnitOfWork: set.uow,
+		Book: &usecases.BookShortPick{
+			Stock: set.stock, Locations: set.locations, Reservations: set.reservations, Allocations: set.allocations,
+			Events: set.publisher, Clock: clock, UnitOfWork: set.uow, Levels: levels, Containers: set.containers,
+		},
+	}
 }
 
 // newApplyCountTask wires the COUNT branch of the TaskCompleted consumer

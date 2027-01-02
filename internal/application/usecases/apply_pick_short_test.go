@@ -64,8 +64,8 @@ func TestApplyPickShort_RaisesOneTaskForTheBinAndSKU(t *testing.T) {
 	}{{"e1", usecases.ShortRaised}, {"e1", usecases.ShortDuplicate}, {"e2", usecases.ShortNotRaised}} {
 		in.EventID = step.event
 		got, err := s.uc.Execute(ctx, in)
-		if err != nil || got != step.want {
-			t.Fatalf("event %s: %s %v, want %s", step.event, got, err, step.want)
+		if err != nil || got.Outcome != step.want {
+			t.Fatalf("event %s: %s %v, want %s", step.event, got.Outcome, err, step.want)
 		}
 	}
 	task, err := s.tasks.FindOpenByBin(ctx, bookBin)
@@ -94,8 +94,8 @@ func TestApplyPickShort_RaisesNothingUnlessTheTriggerMayFire(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			s := newShorting(t, tc.policy, tc.exact)
 			got, err := s.uc.Execute(context.Background(), usecases.PickShort{EventID: "e1", Bin: tc.bin, SKU: "SKU-A"})
-			if err != nil || got != usecases.ShortNotRaised || len(s.published.Events()) != 0 {
-				t.Fatalf("%s %v, events %d", got, err, len(s.published.Events()))
+			if err != nil || got.Outcome != usecases.ShortNotRaised || len(s.published.Events()) != 0 {
+				t.Fatalf("%s %v, events %d", got.Outcome, err, len(s.published.Events()))
 			}
 		})
 	}

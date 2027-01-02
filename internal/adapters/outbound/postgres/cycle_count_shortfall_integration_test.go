@@ -70,4 +70,25 @@ func TestPostgres_ReservationRepo_ReassignsAllocations(t *testing.T) {
 	if err := repo.SaveAllocations(ctx, res); !errors.Is(err, usecases.ErrConcurrentModification) {
 		t.Fatalf("stale write err=%v, want ErrConcurrentModification", err)
 	}
+
+	// A short pick stores the reduced quantity, then the status (ADR 0068).
+	for _, want := range []struct {
+		status reservation.Status
+		left   int
+	}{{reservation.StatusActive, 1}, {reservation.StatusConfirmed, 1}} {
+		got, err = repo.FindByID(ctx, "r-new")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := got.BookPicked("u2", 1); err != nil {
+			t.Fatal(err)
+		}
+		if err := repo.SaveAllocations(ctx, got); err != nil {
+			t.Fatalf("save booked: %v", err)
+		}
+		got, err = repo.FindByID(ctx, "r-new")
+		if err != nil || got.Status() != want.status || got.Quantity().Int() != want.left {
+			t.Fatalf("stored %+v err=%v, want %s %d", got, err, want.status, want.left)
+		}
+	}
 }

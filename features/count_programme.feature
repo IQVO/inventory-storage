@@ -130,6 +130,19 @@ Feature: Count programme (ADR 0063)
     When the short pick is delivered again
     Then 1 "CountTaskRaised" event was published
 
+  Scenario: A short pick books what was picked, so the recount finds only what is missing
+    Given the count programme may run automatic triggers
+    When I set the count policy of site "WH1" to:
+      """
+      {"shortPickRecount": true}
+      """
+    And a Reservation of 5 units of SKU "SKU-1" for demand "order-1"
+    And a short pick with 3 picked of SKU "SKU-1" for order "order-1" is reported for Bin "WH1-STOR-AMB-A01-01-01-A"
+    Then Bin "WH1-STOR-AMB-A01-01-01-A" holds 7 located and 0 unlocated eaches
+    When the floor counts 5 in Bin "WH1-STOR-AMB-A01-01-01-A"
+    Then Bin "WH1-STOR-AMB-A01-01-01-A" holds 5 located and 2 unlocated eaches
+    And the count task of Bin "WH1-STOR-AMB-A01-01-01-A" completed with outcome "SHORT"
+
   Scenario: A short pick raises nothing without the trigger
     Given the count programme may run automatic triggers
     When a short pick of SKU "SKU-1" is reported for Bin "WH1-STOR-AMB-A01-01-01-A"
