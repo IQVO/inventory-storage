@@ -189,7 +189,8 @@ func (sh *stagedHarness) receive(t *rapid.T) {
 	case n > math.MaxInt64-sh.q:
 		want = ErrStagedQuantityOverflow
 	}
-	err := sh.s.Receive(n)
+	lot := rapid.SampledFrom([]LotDate{{}, {lot: "A", expiresOn: "2027-01-01"}, {lot: "B"}}).Draw(t, "lot")
+	err := sh.s.ReceiveDated(n, lot)
 	switch {
 	case want != nil && !errors.Is(err, want):
 		t.Fatalf("receive(%d) at %d: got %v, want %v", n, sh.q, err, want)
@@ -228,8 +229,18 @@ func (sh *stagedHarness) check(t *rapid.T) {
 	if sh.s.Quantity() != sh.q || sh.s.Quantity() < 0 {
 		t.Fatalf("staged %d, model %d", sh.s.Quantity(), sh.q)
 	}
-	back, err := RehydrateStagedStock(sh.s.SKU(), sh.s.OwnerRef(), sh.s.Quantity())
-	if err != nil || *back != *sh.s {
+	dated := 0
+	for _, l := range sh.s.Lots() {
+		if l.Quantity < 1 {
+			t.Fatalf("empty lot kept: %+v", sh.s.Lots())
+		}
+		dated += l.Quantity
+	}
+	if dated > sh.q {
+		t.Fatalf("lots hold %d of %d staged", dated, sh.q)
+	}
+	back, err := RehydrateStagedStock(sh.s.SKU(), sh.s.OwnerRef(), sh.s.Quantity(), sh.s.Lots()...)
+	if err != nil || back.SKU() != sh.s.SKU() || back.OwnerRef() != sh.s.OwnerRef() || back.Quantity() != sh.s.Quantity() || !slices.Equal(back.Lots(), sh.s.Lots()) {
 		t.Fatalf("rehydrate round trip: %v %+v != %+v", err, back, *sh.s)
 	}
 }
