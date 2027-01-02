@@ -222,8 +222,8 @@ skipped with a sampled WARN. A completed pick on the counting fallback before th
 order's last one only
 advances the internal `order_pick_progress` counter; it raises no event and
 changes no contract, and a per-line pick (ADR 0036) writes no counter at all.
-Short picks are not modelled: the Task carries no
-SKU or quantity (ADR 0035).
+A short pick publishes no `TaskCompleted`: `PickShortReported` books the eaches
+picked and the rest stays reserved ([ADR 0068](/docs/adr/0068)).
 
 ## Lazy expiry: no sweeper, resolved at the next read
 

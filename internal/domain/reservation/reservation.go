@@ -16,6 +16,7 @@ var (
 	ErrExpired         = errors.New("reservation has expired")
 	ErrNoAllocations   = errors.New("reservation requires at least one allocation")
 	ErrInvalidLineNo   = errors.New("reservation line number must be between 1 and 2147483647")
+	ErrNotAllocated    = errors.New("reservation holds no such quantity on that stock unit")
 )
 
 // MaxLineNo is the largest order line number a reservation can carry: the

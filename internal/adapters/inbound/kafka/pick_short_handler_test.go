@@ -13,9 +13,9 @@ type failingShortPicker struct {
 	calls int
 }
 
-func (f *failingShortPicker) Execute(_ context.Context, _ usecases.PickShort) (usecases.PickShortOutcome, error) {
+func (f *failingShortPicker) Execute(_ context.Context, _ usecases.PickShort) (usecases.PickShortResult, error) {
 	f.calls++
-	return "", f.err
+	return usecases.PickShortResult{}, f.err
 }
 
 func shortCE(t *testing.T, data map[string]any) []byte {
@@ -41,9 +41,10 @@ func TestTaskCompletedConsumer_ShortPickErrorClassification(t *testing.T) {
 		data   map[string]any
 		poison bool
 	}{
-		"malformed report":    {err: usecases.ErrMalformedPickShort, data: map[string]any{}, poison: true},
+		"malformed report":    {err: usecases.ErrMalformedPickShort, data: map[string]any{"picked_quantity": 1}, poison: true},
+		"no picked quantity":  {data: map[string]any{"bin": "B1", "sku": "S1"}, poison: true},
 		"undecodable payload": {data: map[string]any{"bin": 7}, poison: true},
-		"transient failure":   {err: transient, data: map[string]any{"bin": "B1", "sku": "S1"}},
+		"transient failure":   {err: transient, data: map[string]any{"bin": "B1", "sku": "S1", "picked_quantity": 1}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newTaskCompletedFixture(&fakeConfirmer{})

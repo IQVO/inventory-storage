@@ -42,10 +42,8 @@ fulfillment-execution publishes `PickShortReported` (`bin`, `sku`,
 - `PUT /count-policies/{siteId}` replaces the policy: a client that omits the
   field turns it off.
 - Reports consumed before the flag is on are not replayed.
-- **A count can overstate the shortfall.** A short task never completes, so the
-  units the picker did take are still on hand in the ledger and their
-  reservation stays `ACTIVE`. Counting the bin then finds them missing too.
-  Settle the short pick (put the goods back, or account for them) before the
-  count is taken.
+- The units the picker did take are booked first
+  ([ADR 0068](./0068-a-short-pick-books-what-was-picked.md), which supersedes
+  decision 4). Its consequences list what cannot be booked.
 - A later change to the bin's level, a revocation included, makes a floor count
   complete as `RECOUNT_NEEDED` ([ADR 0066](./0066-booking-a-floor-count.md)).
