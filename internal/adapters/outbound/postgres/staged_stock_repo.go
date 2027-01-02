@@ -38,14 +38,20 @@ func (r *StagedStockRepo) Lock(ctx context.Context, sku shared.SKU, owner shared
 		sku.String(), owner.String()).Scan(&quantity); err != nil {
 		return nil, err
 	}
-	return stock.RehydrateStagedStock(sku, owner, quantity)
+	lots, err := r.lots(ctx, sku, owner)
+	if err != nil {
+		return nil, err
+	}
+	return stock.RehydrateStagedStock(sku, owner, quantity, lots...)
 }
 
 // Save writes the quantity of a row Lock returned.
 func (r *StagedStockRepo) Save(ctx context.Context, s *stock.StagedStock) error {
-	_, err := querierFrom(ctx, r.pool).Exec(ctx, `
+	if _, err := querierFrom(ctx, r.pool).Exec(ctx, `
 		INSERT INTO staged_stock (sku, owner_ref, quantity) VALUES ($1, $2, $3)
 		ON CONFLICT (sku, owner_ref) DO UPDATE SET quantity = EXCLUDED.quantity, updated_at = now()
-	`, s.SKU().String(), s.OwnerRef().String(), s.Quantity())
-	return err
+	`, s.SKU().String(), s.OwnerRef().String(), s.Quantity()); err != nil {
+		return err
+	}
+	return r.saveLots(ctx, s)
 }

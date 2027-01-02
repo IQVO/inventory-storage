@@ -44,6 +44,7 @@ type receiptLineReceivedData struct {
 	PackGTIN string `json:"pack_gtin"`
 	Cases    int    `json:"cases"`
 	SSCC     string `json:"sscc"`
+	receivedDatesData
 }
 
 // receiptCartonReceivedData is inbound-receiving's ReceiptCartonReceived v1
@@ -170,6 +171,7 @@ func (c *InboundReceiptConsumer) handleLine(ctx context.Context, msg kafkago.Mes
 		return nil
 	}
 
+	c.warnUnusableDates(ctx, e.ID(), data.dates())
 	outcome, err := c.Book.Execute(ctx, usecases.InboundReceiptLine{
 		EventID:   e.ID(),
 		ReceiptID: data.ReceiptID,
@@ -182,6 +184,7 @@ func (c *InboundReceiptConsumer) handleLine(ctx context.Context, msg kafkago.Mes
 		PackGTIN:  data.PackGTIN,
 		Cases:     data.Cases,
 		SSCC:      data.SSCC,
+		Dates:     data.dates(),
 	})
 	if err != nil {
 		if errors.Is(err, usecases.ErrMalformedInboundReceiptLine) {

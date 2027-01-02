@@ -124,6 +124,7 @@ Typos, broken links and formatting are of course fair game.
 | [0066](./0066-booking-a-floor-count.md) | A floor count arriving on `TaskCompleted` is booked as the bin's cycle count (`COUNT_BOOKING_MODE`, default off); a bin whose level version moved since the task was raised is not booked: the task completes `RECOUNT_NEEDED` and a new one is raised | Accepted |
 | [0067](./0067-short-pick-count-trigger.md) | fulfillment-execution's `PickShortReported` raises a `SHORT_PICK` count task for the bin and SKU where the site policy has `shortPickRecount` (default false; needs `COUNT_SHORTFALL_MODE=exact`); migration 0049 | Accepted |
 | [0068](./0068-a-short-pick-books-what-was-picked.md) | `PickShortReported` books the picked eaches and leaves the rest of the reservation `ACTIVE`, before any recount | Accepted |
+| [0069](./0069-staged-stock-is-kept-per-lot-and-date.md) | Goods lot and dates of `ReceiptLineReceived` are booked into staged stock per lot and date; the date follows the product's shelf-life rule, a local copy of `ProductShelfLifeDeclared`; migration 0050 | Accepted |
 
 Each of these reconstructs a decision that is actually visible in this
 repository's history, `CLAUDE.md`, `TASKS.md` or code — none is a generic

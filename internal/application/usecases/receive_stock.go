@@ -6,6 +6,7 @@ import (
 
 	"github.com/claudioed/inventory-storage/internal/application/ports"
 	"github.com/claudioed/inventory-storage/internal/domain/shared"
+	"github.com/claudioed/inventory-storage/internal/domain/stock"
 )
 
 // StagedReceipt is the result of a receive: goods acknowledged into the
@@ -39,6 +40,12 @@ func (uc *ReceiveStock) Execute(ctx context.Context, sku shared.SKU, qty shared.
 
 // ExecuteFor receives goods of owner (empty = fleet-owned).
 func (uc *ReceiveStock) ExecuteFor(ctx context.Context, sku shared.SKU, owner shared.OwnerRef, qty shared.Quantity) (StagedReceipt, error) {
+	return uc.ExecuteDated(ctx, sku, owner, qty, stock.LotDate{})
+}
+
+// ExecuteDated is ExecuteFor for goods whose lot or date is known: the staged
+// stock ledger keeps them apart (ADR 0069). StockReceived is unchanged.
+func (uc *ReceiveStock) ExecuteDated(ctx context.Context, sku shared.SKU, owner shared.OwnerRef, qty shared.Quantity, lotDate stock.LotDate) (StagedReceipt, error) {
 	if sku == "" {
 		return StagedReceipt{}, shared.ErrEmptySKU
 	}
@@ -48,7 +55,7 @@ func (uc *ReceiveStock) ExecuteFor(ctx context.Context, sku shared.SKU, owner sh
 
 	now := uc.Clock.Now()
 	err := atomically(ctx, uc.UnitOfWork, func(ctx context.Context) error {
-		if err := uc.stage(ctx, sku, owner, qty); err != nil {
+		if err := uc.stage(ctx, sku, owner, qty, lotDate); err != nil {
 			return err
 		}
 		return uc.Events.Publish(ctx, shared.NewStockReceived(now, sku, qty))
@@ -61,7 +68,7 @@ func (uc *ReceiveStock) ExecuteFor(ctx context.Context, sku shared.SKU, owner sh
 }
 
 // stage adds qty to the (sku, owner) row, locked for this transaction.
-func (uc *ReceiveStock) stage(ctx context.Context, sku shared.SKU, owner shared.OwnerRef, qty shared.Quantity) error {
+func (uc *ReceiveStock) stage(ctx context.Context, sku shared.SKU, owner shared.OwnerRef, qty shared.Quantity, lotDate stock.LotDate) error {
 	if uc.Staged == nil {
 		return nil
 	}
@@ -69,7 +76,7 @@ func (uc *ReceiveStock) stage(ctx context.Context, sku shared.SKU, owner shared.
 	if err != nil {
 		return err
 	}
-	if err := row.Receive(qty.Int()); err != nil {
+	if err := row.ReceiveDated(qty.Int(), lotDate); err != nil {
 		return err
 	}
 	return uc.Staged.Save(ctx, row)

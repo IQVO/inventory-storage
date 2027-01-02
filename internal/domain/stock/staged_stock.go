@@ -15,6 +15,8 @@ type StagedStock struct {
 	sku      shared.SKU
 	ownerRef shared.OwnerRef
 	quantity int
+	// lots are the dated parts of quantity (ADR 0069).
+	lots []StagedLot
 }
 
 // NewStagedStock is the empty ledger row of (sku, owner). owner may be empty
@@ -25,11 +27,20 @@ func NewStagedStock(sku shared.SKU, owner shared.OwnerRef) *StagedStock {
 
 // RehydrateStagedStock rebuilds a persisted row; a negative quantity is
 // corrupt.
-func RehydrateStagedStock(sku shared.SKU, owner shared.OwnerRef, quantity int) (*StagedStock, error) {
+func RehydrateStagedStock(sku shared.SKU, owner shared.OwnerRef, quantity int, lots ...StagedLot) (*StagedStock, error) {
 	if quantity < 0 {
 		return nil, shared.ErrNegativeQuantity
 	}
-	return &StagedStock{sku: sku, ownerRef: owner, quantity: quantity}, nil
+	s := &StagedStock{sku: sku, ownerRef: owner, quantity: quantity}
+	for _, l := range lots {
+		if l.LotDate.IsZero() || l.Quantity < 1 {
+			return nil, errCorruptStagedLot
+		}
+		s.addLot(l)
+	}
+	// A release that does not know the lots draws the quantity alone.
+	s.trimLots()
+	return s, nil
 }
 
 func (s *StagedStock) SKU() shared.SKU           { return s.sku }
@@ -76,5 +87,6 @@ func (s *StagedStock) take(n int) (int, error) {
 	}
 	taken := min(n, s.quantity)
 	s.quantity -= taken
+	s.trimLots()
 	return taken, nil
 }

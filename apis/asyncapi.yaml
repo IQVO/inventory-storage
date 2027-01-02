@@ -276,7 +276,8 @@ channels:
       `source=/warehouse/product-master`, `subject` = SKU. Only
       `com.warehouse.wms.product-master.product.ProductClassified` is acted
       on, and `ProductPackLevelDeclared` / `ProductPackLevelRetired` feed the
-      local PackagingView (ADR 0046); `ProductRegistered`, `ProductDescriptionChanged`,
+      local PackagingView (ADR 0046); `ProductShelfLifeDeclared` feeds the
+      local shelf-life rules (ADR 0069); `ProductRegistered`, `ProductDescriptionChanged`,
       `ProductDimensionsDeclared` and `ProductMeasured` share the topic and
       are committed past untouched. The consumer always runs, under the stable group id
       `PRODUCT_MASTER_CONSUMER_GROUP` (mandatory, as are `DATABASE_URL` and
@@ -303,6 +304,7 @@ channels:
           - $ref: "#/components/messages/ProductMasterProductClassified"
           - $ref: "#/components/messages/ProductMasterProductPackLevelDeclared"
           - $ref: "#/components/messages/ProductMasterProductPackLevelRetired"
+          - $ref: "#/components/messages/ProductMasterProductShelfLifeDeclared"
 
   warehouse.facility.events:
     description: |
@@ -1583,6 +1585,41 @@ components:
               effective_to: "2026-10-06T21:01:00Z"
               reason: superseded
               version: 4
+
+    ProductMasterProductShelfLifeDeclared:
+      name: ProductMasterProductShelfLifeDeclared
+      title: Product Shelf Life Declared (from product-master, consumed)
+      summary: The shelf-life rule of a product, full state.
+      description: >-
+        CONSUMED, not produced (ADR 0069): type
+        `com.warehouse.wms.product-master.product.ProductShelfLifeDeclared`.
+        Kept as a local copy, applied only when `version` is newer. It says
+        which printed date of received goods they expire on.
+      contentType: application/cloudevents+json
+      tags:
+        - name: product-master
+          description: Consumed from product-master.
+      payload:
+        $ref: "#/components/schemas/ProductMasterProductShelfLifeDeclaredEvent"
+      examples:
+        - name: bestBefore
+          summary: SKU-1 expires on its best-before date.
+          payload:
+            specversion: "1.0"
+            id: d5e6f7a8-b9c0-4d1e-8f2a-3b4c5d6e7f80
+            source: /warehouse/product-master
+            type: com.warehouse.wms.product-master.product.ProductShelfLifeDeclared
+            subject: SKU-1
+            time: "2026-10-06T21:06:00Z"
+            datacontenttype: application/json
+            dataschema: urn:warehouse:product-master:events:ProductShelfLifeDeclared:v1
+            data:
+              sku: SKU-1
+              date_basis: BEST_BEFORE
+              total_shelf_life_days: 365
+              min_days_at_receipt: 180
+              min_days_at_ship: 30
+              version: 5
 
     FulfillmentPickShortReported:
       name: FulfillmentPickShortReported
@@ -3470,6 +3507,18 @@ components:
               type: integer
               minimum: 1
               description: Optional. Number of sealed cases in the line.
+            lot:
+              type: string
+              description: Optional goods lot (ADR 0069).
+            expiry:
+              type: string
+              description: Optional printed expiry date, YYYY-MM-DD.
+            best_before:
+              type: string
+              description: Optional printed best-before date, YYYY-MM-DD.
+            production_date:
+              type: string
+              description: Optional printed production date, YYYY-MM-DD.
             sscc:
               type: string
               description: Optional. SSCC of the pallet or carton the line was received on.
@@ -4282,6 +4331,18 @@ components:
               type: string
               maxLength: 64
               description: Owner of the stock; absent means fleet-owned.
+            lot:
+              type: string
+              description: Optional goods lot (ADR 0069).
+            expiry:
+              type: string
+              description: Optional printed expiry date, YYYY-MM-DD.
+            best_before:
+              type: string
+              description: Optional printed best-before date, YYYY-MM-DD.
+            production_date:
+              type: string
+              description: Optional printed production date, YYYY-MM-DD.
             held_at:
               type: string
               format: date-time
@@ -4382,6 +4443,50 @@ components:
             received_at:
               type: string
               format: date-time
+    ProductMasterProductShelfLifeDeclaredEvent:
+      type: object
+      description: CloudEvents 1.0 envelope of ProductShelfLifeDeclared as consumed here.
+      required: [specversion, id, source, type, subject, time, datacontenttype, data]
+      properties:
+        specversion:
+          type: string
+          enum: ["1.0"]
+        id:
+          type: string
+        source:
+          type: string
+          enum: ["/warehouse/product-master"]
+        type:
+          type: string
+          const: "com.warehouse.wms.product-master.product.ProductShelfLifeDeclared"
+        subject:
+          type: string
+        time:
+          type: string
+          format: date-time
+        datacontenttype:
+          type: string
+          enum: ["application/json"]
+        dataschema:
+          type: string
+        data:
+          type: object
+          required: [sku, date_basis, min_days_at_receipt, min_days_at_ship, version]
+          properties:
+            sku:
+              type: string
+            date_basis:
+              type: string
+              enum: [EXPIRY, BEST_BEFORE, NONE]
+            total_shelf_life_days:
+              type: integer
+            min_days_at_receipt:
+              type: integer
+            min_days_at_ship:
+              type: integer
+            version:
+              type: integer
+
     ProductMasterProductPackLevelDeclaredEvent:
       type: object
       description: >

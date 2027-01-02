@@ -81,6 +81,8 @@ func newInboundReceiptConsumer(logger *slog.Logger, cfg config, set adapterSet, 
 		// and the cartons waiting for it are settled in the same transaction.
 		Bookings: set.bookings,
 		Linker:   linker,
+		// Which printed date the goods expire on (ADR 0069).
+		ShelfLife: set.shelfLife,
 	}
 	consumer := inboundkafka.NewInboundReceiptConsumer(cfg.kafkaBrokers, cfg.inboundReceiptConsumerGroup, book, logger)
 	// ReceiptCartonReceived rides the same consumer, group and topic: it

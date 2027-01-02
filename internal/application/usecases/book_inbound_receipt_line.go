@@ -53,6 +53,8 @@ type InboundReceiptLine struct {
 	PackGTIN string
 	Cases    int
 	SSCC     string
+	// Dates is the lot and dates receiving read on the goods (ADR 0069).
+	Dates stock.ReceivedDates
 }
 
 // BookOutcome says what BookInboundReceiptLine did with one line.
@@ -73,6 +75,7 @@ const (
 // *ReceiveStock, so its rules are not duplicated.
 type stockReceiver interface {
 	ExecuteFor(ctx context.Context, sku shared.SKU, owner shared.OwnerRef, qty shared.Quantity) (StagedReceipt, error)
+	ExecuteDated(ctx context.Context, sku shared.SKU, owner shared.OwnerRef, qty shared.Quantity, lotDate stock.LotDate) (StagedReceipt, error)
 }
 
 // stockHolder is the HoldStock use case.
@@ -107,6 +110,9 @@ type BookInboundReceiptLine struct {
 	// Linker settles the cartons waiting for this line's booking, in the same
 	// transaction. Optional.
 	Linker ContainerLinkSettler
+	// ShelfLife is the local shelf-life rules that say which printed date a
+	// product's goods expire on. Optional: nil knows no rule.
+	ShelfLife ports.ShelfLifeRuleRepo
 }
 
 // Execute validates l and books it. It returns an error wrapping
@@ -132,7 +138,11 @@ func (uc *BookInboundReceiptLine) Execute(ctx context.Context, l InboundReceiptL
 			outcome = LineHeld
 			return uc.hold(ctx, l, sku, owner, qty)
 		}
-		if _, err := uc.Receive.ExecuteFor(ctx, sku, owner, qty); err != nil {
+		lotDate, err := receivedLotDate(ctx, uc.ShelfLife, sku, l.Dates)
+		if err != nil {
+			return err
+		}
+		if _, err := uc.Receive.ExecuteDated(ctx, sku, owner, qty, lotDate); err != nil {
 			return err
 		}
 		outcome = LineBooked
@@ -235,4 +245,20 @@ func (l InboundReceiptLine) validate() (shared.SKU, shared.Quantity, shared.Owne
 		return "", 0, "", errors.New("a Damaged line needs its receipt id and line number: a hold names its source")
 	}
 	return sku, qty, owner, nil
+}
+
+// receivedLotDate is the lot and expiry date of received goods under the
+// product's rule, if one is known. Goods with nothing read cost no lookup.
+func receivedLotDate(ctx context.Context, rules ports.ShelfLifeRuleRepo, sku shared.SKU, dates stock.ReceivedDates) (stock.LotDate, error) {
+	if dates == (stock.ReceivedDates{}) {
+		return stock.LotDate{}, nil
+	}
+	if rules == nil {
+		return dates.LotDate(nil), nil
+	}
+	rule, found, err := rules.Find(ctx, sku)
+	if err != nil || !found {
+		return dates.LotDate(nil), err
+	}
+	return dates.LotDate(&rule), nil
 }
