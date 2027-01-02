@@ -642,8 +642,8 @@ expires lazily if it is never confirmed). The counter row is deleted by the
 housekeeping sweeper after `ORDER_PICK_PROGRESS_RETENTION` (default 30 days). A
 redelivered event id is stopped by the claim before anything is touched. No
 reservation for the order (a transfer or a non-inventory order) settles as a
-successful no-op. Short picks are not modelled (a Task carries no SKU or
-quantity). Source:
+successful no-op. A short pick publishes no `TaskCompleted`: `PickShortReported` books the eaches
+picked and the rest stays reserved ([ADR 0068](/docs/adr/0068)). Source:
 `internal/adapters/inbound/kafka/task_completed_consumer.go`,
 `internal/application/usecases/confirm_picks_for_order.go`, `confirm_pick.go`,
 `internal/adapters/outbound/postgres/order_pick_progress_repo.go`, `sweeper.go`,

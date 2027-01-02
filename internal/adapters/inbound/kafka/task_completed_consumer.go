@@ -133,8 +133,8 @@ type TaskCompletedConsumer struct {
 	// Count books COUNT completions (ADR 0066). Optional: nil (the default,
 	// COUNT_BOOKING_MODE=off) leaves them to Confirm, which ignores them.
 	Count CountTaskHandler
-	// ShortPick raises count tasks from PickShortReported (ADR 0067).
-	// Optional: nil (COUNT_SHORTFALL_MODE=unit) skips the type.
+	// ShortPick books the units a short pick took and raises count tasks
+	// (ADR 0067, ADR 0068). Optional: nil skips PickShortReported.
 	ShortPick PickShortHandler
 	// DeadLetter receives poison and exhausted messages. Required.
 	DeadLetter DeadLetterWriter
